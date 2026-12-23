@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "SessionMessage": {
+      "title": "Session Message",
+      "description": "A single visitor or assistant turn persisted inside a flagged session.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"]
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 1600
+        },
+        "sentiment": {
+          "type": "string",
+          "enum": ["positive", "negative", "neutral"]
+        },
+        "emotion": {
+          "type": "string",
+          "enum": ["neutral", "love", "laughing", "excited", "surprised", "crying", "sleepy"]
+        },
+        "ts": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": ["role", "content", "ts"]
+    },
+    "Session": {
+      "title": "Saved Visitor Session",
+      "description": "Server-persisted chat session flagged when a visitor expresses positive or negative sentiment toward Loc or the portfolio.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "maxLength": 36
+        },
+        "character": {
+          "type": "string",
+          "enum": ["cat", "reindeer"]
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "sentiments": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "enum": ["positive", "negative"]
+          }
+        },
+        "primarySentiment": {
+          "type": "string",
+          "enum": ["positive", "negative", "mixed"]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "messageCount": {
+          "type": "integer"
+        },
+        "messages": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/entities/SessionMessage"
+          }
+        },
+        "read": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sessionId",
+        "character",
+        "createdAt",
+        "updatedAt",
+        "sentiments",
+        "primarySentiment",
+        "summary",
+        "messageCount",
+        "messages",
+        "read"
+      ]
+    }
+  },
+  "firestore": {
+    "/sessions/{sessionId}": {
+      "schema": "Session",
+      "description": "Server-owned collection storing visitor sessions flagged with positive or negative sentiment. Direct browser access is denied; Cloud Run reads and writes exclusively via Firebase Admin SDK."
+    }
+  }
+}

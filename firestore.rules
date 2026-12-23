@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Assumed Data Model:
+//   Collection /sessions/{sessionId} (ID: UUID v4)
+//   Fields: sessionId (string, immutable, <= 36), character ('cat' | 'reindeer'),
+//     createdAt (string, immutable, <= 40), updatedAt (string, <= 40),
+//     sentiments (list of 'positive' | 'negative', <= 20),
+//     primarySentiment ('positive' | 'negative' | 'mixed'),
+//     summary (string, <= 240), messageCount (int, <= 20),
+//     messages (list of message maps, <= 20, total doc <= 32 KB), read (bool).
+//
+// Access Matrix:
+//   Collection /sessions/{sessionId} ->
+//     get, list, create, update, delete: server-only (Cloud Run via Firebase Admin SDK).
+//     Owner /admin inbox authenticates with Firebase Auth Google Sign-In and calls
+//     Cloud Run /api/admin/sessions endpoints, which verify the Firebase ID token
+//     server-side for locphan2207@gmail.com (email_verified == true).
+//   All direct browser/client Firestore access is denied by design.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /sessions/{sessionId} {
+      allow get, list, create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Visitor Notes — Admin Inbox</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23030407'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%2364b5ff'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #030407;
+      --surface: #0c1220;
+      --surface-2: #121b2f;
+      --border: rgba(132, 178, 248, 0.18);
+      --text: #eef4ff;
+      --text-2: #a5b5d4;
+      --text-3: #6c7d9e;
+      --blue: #64b5ff;
+      --mint: #56e3be;
+      --rose: #ff6b93;
+      --gold: #f6c453;
+      --font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 28px 18px 64px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 22px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      letter-spacing: -0.02em;
+    }
+    .sub {
+      color: var(--text-2);
+      font-size: 0.88rem;
+      margin-top: 4px;
+    }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+      padding: 9px 15px;
+      border-radius: 999px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn--primary {
+      background: var(--blue);
+      color: #030407;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn--danger {
+      border-color: rgba(255, 107, 147, 0.4);
+      color: var(--rose);
+    }
+    .btn:hover { opacity: 0.92; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+    }
+    .filters {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .filter-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-2);
+      font: inherit;
+      font-size: 0.82rem;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .filter-btn[aria-pressed="true"] {
+      background: rgba(100, 181, 255, 0.16);
+      border-color: var(--blue);
+      color: var(--text);
+    }
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .session {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 18px;
+    }
+    .session.is-unread {
+      border-left: 3px solid var(--blue);
+    }
+    .session__head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .badges {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .badge--positive { color: var(--mint); border-color: rgba(86, 227, 190, 0.4); }
+    .badge--negative { color: var(--rose); border-color: rgba(255, 107, 147, 0.4); }
+    .badge--mixed { color: var(--gold); border-color: rgba(246, 196, 83, 0.4); }
+    .badge--unread { background: rgba(100, 181, 255, 0.2); color: var(--blue); border-color: transparent; }
+    .session__summary {
+      margin: 0 0 12px;
+      font-size: 0.96rem;
+      color: var(--text);
+    }
+    .session__meta {
+      font-size: 0.78rem;
+      color: var(--text-3);
+      margin-bottom: 12px;
+    }
+    .turns {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .turn {
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .turn--user {
+      background: rgba(58, 108, 186, 0.2);
+      border: 1px solid rgba(115, 178, 255, 0.24);
+    }
+    .turn--assistant {
+      background: var(--surface-2);
+      color: var(--text-2);
+    }
+    .turn__role {
+      display: block;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-3);
+      margin-bottom: 3px;
+    }
+    .status {
+      color: var(--text-2);
+      font-size: 0.92rem;
+    }
+    .error {
+      color: var(--rose);
+      font-size: 0.9rem;
+      margin-top: 10px;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Visitor Notes Inbox</h1>
+        <div class="sub" id="userLabel">Owner-only saved positive &amp; negative conversations</div>
+      </div>
+      <div>
+        <a class="btn" href="/">Back to portfolio</a>
+        <button class="btn" id="signOutBtn" type="button" hidden>Sign out</button>
+      </div>
+    </header>
+
+    <section class="panel" id="authPanel">
+      <p class="status" id="authStatus">Checking sign-in configuration…</p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
+        <button class="btn btn--primary" id="signInBtn" type="button" hidden>Sign in with Google</button>
+        <a class="btn" id="openBrowserLink" href="#" target="_blank" rel="noopener noreferrer" hidden>Open in Browser to Sign In</a>
+      </div>
+      <p class="error" id="authError" hidden></p>
+    </section>
+
+    <section id="inboxPanel" hidden>
+      <div class="filters">
+        <button class="filter-btn" type="button" data-sentiment="all" aria-pressed="true">All</button>
+        <button class="filter-btn" type="button" data-sentiment="positive" aria-pressed="false">Positive</button>
+        <button class="filter-btn" type="button" data-sentiment="negative" aria-pressed="false">Negative</button>
+        <button class="filter-btn" type="button" data-sentiment="mixed" aria-pressed="false">Mixed</button>
+        <button class="filter-btn" type="button" id="unreadToggle" aria-pressed="false">Unread only</button>
+        <button class="btn" type="button" id="refreshBtn" style="margin-left:auto;">Refresh</button>
+      </div>
+      <p class="status" id="inboxStatus" hidden></p>
+      <div class="list" id="sessionsList"></div>
+    </section>
+  </div>
+
+  <script type="module">
+    const authPanel = document.getElementById('authPanel');
+    const authStatus = document.getElementById('authStatus');
+    const authError = document.getElementById('authError');
+    const signInBtn = document.getElementById('signInBtn');
+    const signOutBtn = document.getElementById('signOutBtn');
+    const openBrowserLink = document.getElementById('openBrowserLink');
+    const userLabel = document.getElementById('userLabel');
+    const inboxPanel = document.getElementById('inboxPanel');
+    const inboxStatus = document.getElementById('inboxStatus');
+    const sessionsList = document.getElementById('sessionsList');
+    const unreadToggle = document.getElementById('unreadToggle');
+    const refreshBtn = document.getElementById('refreshBtn');
+
+    let currentSentiment = 'all';
+    let unreadOnly = false;
+    let currentUser = null;
+
+    // Normalize 127.0.0.1 to localhost for Firebase Auth domain parity
+    const standaloneUrl = new URL(window.location.href);
+    if (standaloneUrl.hostname === '127.0.0.1') {
+      standaloneUrl.hostname = 'localhost';
+      window.location.replace(standaloneUrl.toString());
+    }
+    openBrowserLink.href = standaloneUrl.toString();
+
+    function showError(msg) {
+      authError.textContent = msg;
+      authError.hidden = false;
+    }
+
+    async function apiFetch(url, options = {}) {
+      const token = await currentUser.getIdToken();
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          ...(options.headers || {}),
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    }
+
+    function renderSessions(sessions) {
+      sessionsList.innerHTML = '';
+      if (!sessions.length) {
+        inboxStatus.textContent = 'No saved sessions match this filter yet.';
+        inboxStatus.hidden = false;
+        return;
+      }
+      inboxStatus.hidden = true;
+
+      for (const s of sessions) {
+        const card = document.createElement('article');
+        card.className = `session${s.read ? '' : ' is-unread'}`;
+
+        const head = document.createElement('div');
+        head.className = 'session__head';
+
+        const badges = document.createElement('div');
+        badges.className = 'badges';
+        const sentBadge = document.createElement('span');
+        sentBadge.className = `badge badge--${s.primarySentiment}`;
+        sentBadge.textContent = s.primarySentiment;
+        badges.appendChild(sentBadge);
+
+        if (!s.read) {
+          const unreadBadge = document.createElement('span');
+          unreadBadge.className = 'badge badge--unread';
+          unreadBadge.textContent = 'Unread';
+          badges.appendChild(unreadBadge);
+        }
+
+        const charBadge = document.createElement('span');
+        charBadge.className = 'badge';
+        charBadge.textContent = s.character;
+        badges.appendChild(charBadge);
+
+        const actions = document.createElement('div');
+        actions.style.display = 'flex';
+        actions.style.gap = '8px';
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.className = 'btn';
+        toggleBtn.type = 'button';
+        toggleBtn.textContent = s.read ? 'Mark unread' : 'Mark read';
+        toggleBtn.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/admin/sessions/${encodeURIComponent(s.sessionId)}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ read: !s.read }),
+            });
+            await loadSessions();
+          } catch (err) {
+            inboxStatus.textContent = err.message;
+            inboxStatus.hidden = false;
+          }
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn btn--danger';
+        delBtn.type = 'button';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', async () => {
+          if (!window.confirm('Delete this saved session?')) return;
+          try {
+            await apiFetch(`/api/admin/sessions/${encodeURIComponent(s.sessionId)}`, {
+              method: 'DELETE',
+            });
+            await loadSessions();
+          } catch (err) {
+            inboxStatus.textContent = err.message;
+            inboxStatus.hidden = false;
+          }
+        });
+
+        actions.appendChild(toggleBtn);
+        actions.appendChild(delBtn);
+        head.appendChild(badges);
+        head.appendChild(actions);
+        card.appendChild(head);
+
+        const summary = document.createElement('p');
+        summary.className = 'session__summary';
+        summary.textContent = s.summary;
+        card.appendChild(summary);
+
+        const meta = document.createElement('div');
+        meta.className = 'session__meta';
+        meta.textContent = `${new Date(s.updatedAt).toLocaleString()} · ${s.messageCount} messages`;
+        card.appendChild(meta);
+
+        const turns = document.createElement('div');
+        turns.className = 'turns';
+        for (const m of s.messages || []) {
+          const turn = document.createElement('div');
+          turn.className = `turn turn--${m.role}`;
+          const role = document.createElement('span');
+          role.className = 'turn__role';
+          role.textContent = m.role === 'user' ? `Visitor${m.sentiment ? ` · ${m.sentiment}` : ''}` : 'Assistant';
+          turn.appendChild(role);
+          turn.appendChild(document.createTextNode(m.content));
+          turns.appendChild(turn);
+        }
+        card.appendChild(turns);
+        sessionsList.appendChild(card);
+      }
+    }
+
+    async function loadSessions() {
+      inboxStatus.textContent = 'Loading sessions…';
+      inboxStatus.hidden = false;
+      try {
+        const params = new URLSearchParams({
+          sentiment: currentSentiment,
+          unreadOnly: String(unreadOnly),
+        });
+        const data = await apiFetch(`/api/admin/sessions?${params.toString()}`);
+        renderSessions(data.sessions || []);
+      } catch (err) {
+        sessionsList.innerHTML = '';
+        inboxStatus.textContent = err.message;
+        inboxStatus.hidden = false;
+      }
+    }
+
+    document.querySelectorAll('.filter-btn[data-sentiment]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentSentiment = btn.dataset.sentiment;
+        document.querySelectorAll('.filter-btn[data-sentiment]').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
+        void loadSessions();
+      });
+    });
+
+    unreadToggle.addEventListener('click', () => {
+      unreadOnly = !unreadOnly;
+      unreadToggle.setAttribute('aria-pressed', String(unreadOnly));
+      void loadSessions();
+    });
+
+    refreshBtn.addEventListener('click', () => void loadSessions());
+
+    async function init() {
+      const cfgRes = await fetch('/api/public-config');
+      const cfg = await cfgRes.json();
+      if (!cfg.configured || !cfg.firebase) {
+        authStatus.textContent = 'Sign-in will activate once the Google Cloud project and Auth are provisioned.';
+        return;
+      }
+
+      const [{ initializeApp }, { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut }] =
+        await Promise.all([
+          import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js'),
+          import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js'),
+        ]);
+
+      const app = initializeApp(cfg.firebase);
+      const auth = getAuth(app);
+
+      if (window.self !== window.top) {
+        openBrowserLink.hidden = false;
+      }
+
+      authStatus.textContent = 'Sign in with your Google account to review saved visitor conversations.';
+      signInBtn.hidden = false;
+
+      signInBtn.addEventListener('click', async () => {
+        authError.hidden = true;
+        try {
+          await signInWithPopup(auth, new GoogleAuthProvider());
+        } catch (err) {
+          const code = err?.code || '';
+          if (
+            code === 'auth/popup-blocked' ||
+            code === 'auth/popup-closed-by-user' ||
+            code === 'auth/cancelled-popup-request' ||
+            code === 'auth/unauthorized-domain'
+          ) {
+            openBrowserLink.hidden = false;
+          }
+          showError(err?.message || 'Sign-in failed.');
+        }
+      });
+
+      signOutBtn.addEventListener('click', () => void signOut(auth));
+
+      onAuthStateChanged(auth, (user) => {
+        currentUser = user;
+        if (!user) {
+          userLabel.textContent = 'Owner-only saved positive & negative conversations';
+          signOutBtn.hidden = true;
+          inboxPanel.hidden = true;
+          authPanel.hidden = false;
+          return;
+        }
+        userLabel.textContent = `Signed in as ${user.email}`;
+        signOutBtn.hidden = false;
+        authPanel.hidden = true;
+        inboxPanel.hidden = false;
+        void loadSessions();
+      });
+    }
+
+    init().catch((err) => {
+      authStatus.textContent = 'Unable to initialize sign-in.';
+      showError(err?.message || String(err));
+    });
+  </script>
+</body>
+</html>

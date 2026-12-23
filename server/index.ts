@@ -1,0 +1,265 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import {
+  createFirebaseTokenVerifier,
+  requireOwnerAuth,
+  type TokenVerifier,
+} from './auth.js';
+import {
+  ChatService,
+  ChatServiceError,
+  VertexModelClient,
+  type ModelClient,
+} from './chat.js';
+import { loadConfig, type AppConfig } from './config.js';
+import {
+  ChatRateLimiter,
+  extractClientIp,
+  isSameOriginRequest,
+} from './rate-limit.js';
+import {
+  DisabledSessionStore,
+  FirestoreSessionStore,
+  UUID_V4_REGEX,
+  type PrimarySentiment,
+  type SessionStore,
+} from './store.js';
+
+export interface CreateAppOptions {
+  config?: AppConfig;
+  modelClient?: ModelClient;
+  store?: SessionStore;
+  rateLimiter?: ChatRateLimiter;
+  verifyToken?: TokenVerifier;
+  systemInstruction?: string;
+}
+
+const PatchSessionSchema = z.object({
+  read: z.boolean(),
+});
+
+export function createApp(options: CreateAppOptions = {}): Express {
+  const config = options.config ?? loadConfig();
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', true);
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  app.use(express.json({ limit: '16kb' }));
+
+  const store: SessionStore =
+    options.store ??
+    (config.projectId
+      ? new FirestoreSessionStore(config.projectId, config.firestoreDatabaseId)
+      : new DisabledSessionStore());
+
+  const modelClient: ModelClient = options.modelClient ?? new VertexModelClient(config);
+  const rateLimiter =
+    options.rateLimiter ?? new ChatRateLimiter({ dailyLimit: config.dailyChatLimit });
+  const chatService = new ChatService(config, modelClient, store, options.systemInstruction);
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      aiConfigured: modelClient.configured,
+      storeConfigured: store.enabled,
+    });
+  });
+
+  app.get('/api/public-config', (_req: Request, res: Response) => {
+    if (!config.firebaseWebConfig) {
+      res.json({ configured: false });
+      return;
+    }
+    const { apiKey, authDomain, projectId, appId } = config.firebaseWebConfig;
+    res.json({
+      configured: true,
+      firebase: { apiKey, authDomain, projectId, appId },
+    });
+  });
+
+  app.post('/api/chat', async (req: Request, res: Response) => {
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin chat requests are not allowed.' });
+      return;
+    }
+
+    const limitResult = rateLimiter.checkAndRecord(extractClientIp(req));
+    if (!limitResult.allowed) {
+      if (limitResult.retryAfterSeconds) {
+        res.setHeader('Retry-After', String(limitResult.retryAfterSeconds));
+      }
+      if (limitResult.reason === 'daily_cap') {
+        res.status(503).json({
+          error:
+            "Today's chat budget has been reached. You can still reach Loc directly at locphan2207@gmail.com.",
+        });
+        return;
+      }
+      res.status(429).json({
+        error: 'Too many messages right now — please wait a moment and try again.',
+      });
+      return;
+    }
+
+    try {
+      const result = await chatService.handleChat(req.body);
+      res.json(result);
+    } catch (err) {
+      if (err instanceof ChatServiceError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      console.error('Chat endpoint error:', err);
+      res.status(502).json({
+        error:
+          "Something went wrong reaching the AI right now. Please try again or email Loc at locphan2207@gmail.com.",
+      });
+    }
+  });
+
+  const verifyToken: TokenVerifier =
+    options.verifyToken ??
+    (config.projectId
+      ? createFirebaseTokenVerifier(config.projectId)
+      : async () => {
+          throw new Error('Firebase Auth is not configured.');
+        });
+
+  const ownerAuth = requireOwnerAuth({
+    adminEmail: config.adminEmail,
+    verifyToken,
+  });
+
+  app.get('/api/admin/sessions', ownerAuth, async (req: Request, res: Response) => {
+    if (!store.enabled) {
+      res.status(503).json({ error: 'Session store is not configured yet.' });
+      return;
+    }
+
+    const sentimentParam = typeof req.query.sentiment === 'string' ? req.query.sentiment : 'all';
+    const validSentiments = new Set(['all', 'positive', 'negative', 'mixed']);
+    const sentiment = validSentiments.has(sentimentParam)
+      ? (sentimentParam as 'all' | PrimarySentiment)
+      : 'all';
+    const unreadOnly = req.query.unreadOnly === 'true' || req.query.unreadOnly === '1';
+
+    try {
+      const sessions = await store.listSessions({ sentiment, unreadOnly, limit: 50 });
+      res.json({ sessions });
+    } catch (err) {
+      console.error('Admin list sessions error:', err);
+      res.status(500).json({ error: 'Failed to load saved sessions.' });
+    }
+  });
+
+  app.patch('/api/admin/sessions/:sessionId', ownerAuth, async (req: Request, res: Response) => {
+    if (!store.enabled) {
+      res.status(503).json({ error: 'Session store is not configured yet.' });
+      return;
+    }
+
+    const sessionId = req.params.sessionId ?? '';
+    if (!UUID_V4_REGEX.test(sessionId)) {
+      res.status(400).json({ error: 'Invalid sessionId.' });
+      return;
+    }
+
+    const parsed = PatchSessionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Body must include boolean "read".' });
+      return;
+    }
+
+    try {
+      const updated = await store.updateReadStatus(sessionId, parsed.data.read);
+      if (!updated) {
+        res.status(404).json({ error: 'Session not found.' });
+        return;
+      }
+      res.json({ ok: true, sessionId, read: parsed.data.read });
+    } catch (err) {
+      console.error('Admin update session error:', err);
+      res.status(500).json({ error: 'Failed to update session.' });
+    }
+  });
+
+  app.delete('/api/admin/sessions/:sessionId', ownerAuth, async (req: Request, res: Response) => {
+    if (!store.enabled) {
+      res.status(503).json({ error: 'Session store is not configured yet.' });
+      return;
+    }
+
+    const sessionId = req.params.sessionId ?? '';
+    if (!UUID_V4_REGEX.test(sessionId)) {
+      res.status(400).json({ error: 'Invalid sessionId.' });
+      return;
+    }
+
+    try {
+      const deleted = await store.deleteSession(sessionId);
+      if (!deleted) {
+        res.status(404).json({ error: 'Session not found.' });
+        return;
+      }
+      res.json({ ok: true, sessionId });
+    } catch (err) {
+      console.error('Admin delete session error:', err);
+      res.status(500).json({ error: 'Failed to delete session.' });
+    }
+  });
+
+  const publicDir = path.join(config.rootDir, 'public');
+  app.get('/admin', (_req: Request, res: Response) => {
+    res.sendFile(path.join(publicDir, 'admin.html'));
+  });
+
+  app.use(
+    express.static(publicDir, {
+      extensions: ['html'],
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+        }
+      },
+    }),
+  );
+
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err && err.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request payload is too large (max 16 KB).' });
+      return;
+    }
+    if (err instanceof SyntaxError) {
+      res.status(400).json({ error: 'Malformed JSON body.' });
+      return;
+    }
+    next(err);
+  });
+
+  return app;
+}
+
+const isEntrypoint =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isEntrypoint) {
+  const config = loadConfig();
+  const app = createApp({ config });
+  app.listen(config.port, config.host, () => {
+    console.log(`portfolio-ai listening at http://localhost:${config.port}`);
+  });
+}

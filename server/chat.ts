@@ -1,0 +1,335 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { GoogleGenAI, Type, type Schema } from '@google/genai';
+import { z } from 'zod';
+import { sanitizeCardUrl, type AppConfig } from './config.js';
+import {
+  isSubstantiveSentiment,
+  signSessionToken,
+  UUID_V4_REGEX,
+  verifySessionToken,
+  type CharacterId,
+  type Emotion,
+  type Sentiment,
+  type SessionStore,
+} from './store.js';
+
+export interface ChatCard {
+  kicker: string;
+  title: string;
+  desc: string;
+  url: string | null;
+}
+
+export interface ModelTurnInput {
+  character: CharacterId;
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  systemInstruction: string;
+}
+
+export interface ModelTurnOutput {
+  reply: string;
+  sentiment: Sentiment;
+  emotion: Emotion;
+  summary: string;
+  cards: ChatCard[];
+}
+
+export interface ModelClient {
+  readonly configured: boolean;
+  generateTurn(input: ModelTurnInput): Promise<ModelTurnOutput>;
+}
+
+export interface ChatApiResponse {
+  reply: string;
+  sentiment: Sentiment;
+  emotion: Emotion;
+  shouldSave: boolean;
+  sessionToken: string;
+  cards: ChatCard[];
+}
+
+export const MAX_USER_MESSAGE_CHARS = 500;
+export const MAX_USER_TURNS_PER_SESSION = 12;
+export const CONTEXT_WINDOW_MESSAGES = 8;
+
+const EMOTIONS = [
+  'neutral',
+  'love',
+  'laughing',
+  'excited',
+  'surprised',
+  'crying',
+  'sleepy',
+] as const;
+
+const SENTIMENTS = ['positive', 'negative', 'neutral'] as const;
+
+export const ChatRequestSchema = z.object({
+  sessionId: z.string().regex(UUID_V4_REGEX, 'sessionId must be a valid UUID v4'),
+  sessionToken: z.string().max(128).optional(),
+  character: z.enum(['cat', 'reindeer']),
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().min(1).max(2000),
+      }),
+    )
+    .min(1)
+    .max(24),
+});
+
+const ModelOutputSchema = z.object({
+  reply: z.string().min(1),
+  sentiment: z.enum(SENTIMENTS).default('neutral'),
+  emotion: z.enum(EMOTIONS).default('neutral'),
+  summary: z.string().default(''),
+  cards: z
+    .array(
+      z.object({
+        kicker: z.string().default(''),
+        title: z.string().default(''),
+        desc: z.string().default(''),
+        url: z.string().nullable().optional(),
+      }),
+    )
+    .default([]),
+});
+
+const VERTEX_RESPONSE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    reply: { type: Type.STRING },
+    sentiment: { type: Type.STRING, enum: [...SENTIMENTS] },
+    emotion: { type: Type.STRING, enum: [...EMOTIONS] },
+    summary: { type: Type.STRING },
+    cards: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          kicker: { type: Type.STRING },
+          title: { type: Type.STRING },
+          desc: { type: Type.STRING },
+          url: { type: Type.STRING, nullable: true },
+        },
+        required: ['kicker', 'title', 'desc'],
+      },
+    },
+  },
+  required: ['reply', 'sentiment', 'emotion', 'summary', 'cards'],
+};
+
+export function loadSystemInstruction(rootDir: string): string {
+  const systemPath = path.join(rootDir, 'prompts', 'system.md');
+  const profilePath = path.join(rootDir, 'prompts', 'profile.md');
+  const systemPrompt = fs.readFileSync(systemPath, 'utf8').trim();
+  const profilePrompt = fs.readFileSync(profilePath, 'utf8').trim();
+  return `${systemPrompt}\n\n---\n\n${profilePrompt}`;
+}
+
+export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
+  const parsed = ModelOutputSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      reply:
+        "Hmm, I tripped over my own dots for a second. Ask me again about Loc's work at Google, Smarkets, or his side projects—or reach him at `locphan2207@gmail.com`.",
+      sentiment: 'neutral',
+      emotion: 'surprised',
+      summary: 'Fallback response after malformed model output.',
+      cards: [],
+    };
+  }
+
+  const data = parsed.data;
+  const cleanCards: ChatCard[] = data.cards
+    .slice(0, 3)
+    .map((card) => ({
+      kicker: card.kicker.trim().slice(0, 40),
+      title: card.title.trim().slice(0, 80),
+      desc: card.desc.trim().slice(0, 220),
+      url: sanitizeCardUrl(card.url),
+    }))
+    .filter((card) => card.title.length > 0 && card.desc.length > 0);
+
+  return {
+    reply: data.reply.trim().slice(0, 1500),
+    sentiment: data.sentiment,
+    emotion: data.emotion,
+    summary: data.summary.trim().slice(0, 240),
+    cards: cleanCards,
+  };
+}
+
+export class VertexModelClient implements ModelClient {
+  readonly configured: boolean;
+  private readonly ai: GoogleGenAI | null;
+  private readonly model: string;
+
+  constructor(config: Pick<AppConfig, 'projectId' | 'location' | 'geminiModel'>) {
+    this.model = config.geminiModel;
+    this.configured = Boolean(config.projectId && config.geminiModel);
+    this.ai =
+      this.configured && config.projectId
+        ? new GoogleGenAI({
+            enterprise: true,
+            project: config.projectId,
+            location: config.location,
+          })
+        : null;
+  }
+
+  async generateTurn(input: ModelTurnInput): Promise<ModelTurnOutput> {
+    if (!this.ai || !this.configured) {
+      throw new Error('AI backend is not configured.');
+    }
+
+    const characterLabel = input.character === 'reindeer' ? 'Reindeer' : 'Cute Cat';
+    const contents = input.messages.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }],
+    }));
+
+    const response = await this.ai.models.generateContent({
+      model: this.model,
+      contents,
+      config: {
+        systemInstruction: `${input.systemInstruction}\n\nActive on-screen companion character: ${characterLabel}.`,
+        responseMimeType: 'application/json',
+        responseSchema: VERTEX_RESPONSE_SCHEMA,
+        maxOutputTokens: 512,
+        temperature: 0.5,
+      },
+    });
+
+    const text = response.text?.trim() ?? '';
+    if (!text) {
+      throw new Error('Empty response from Vertex AI.');
+    }
+
+    const parsedJson = JSON.parse(text) as unknown;
+    return sanitizeModelOutput(parsedJson);
+  }
+}
+
+export class ChatServiceError extends Error {
+  readonly statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+export class ChatService {
+  private readonly systemInstruction: string;
+
+  constructor(
+    private readonly config: AppConfig,
+    private readonly modelClient: ModelClient,
+    private readonly store: SessionStore,
+    systemInstruction?: string,
+  ) {
+    this.systemInstruction = systemInstruction ?? loadSystemInstruction(config.rootDir);
+  }
+
+  async handleChat(rawBody: unknown): Promise<ChatApiResponse> {
+    const parsed = ChatRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new ChatServiceError(400, 'Invalid chat request payload.');
+    }
+
+    const { sessionId, sessionToken, character, messages } = parsed.data;
+    const lastMessage = messages[messages.length - 1];
+    if (!lastMessage || lastMessage.role !== 'user') {
+      throw new ChatServiceError(400, 'The latest message must be from the user.');
+    }
+
+    const trimmedUserMessage = lastMessage.content.trim();
+    if (!trimmedUserMessage || trimmedUserMessage.length > MAX_USER_MESSAGE_CHARS) {
+      throw new ChatServiceError(
+        400,
+        `Messages must be between 1 and ${MAX_USER_MESSAGE_CHARS} characters.`,
+      );
+    }
+
+    const userTurnCount = messages.filter((m) => m.role === 'user').length;
+    if (userTurnCount > MAX_USER_TURNS_PER_SESSION) {
+      throw new ChatServiceError(
+        429,
+        `You've reached the ${MAX_USER_TURNS_PER_SESSION}-turn limit for one chat. Start a new chat or email Loc at locphan2207@gmail.com.`,
+      );
+    }
+
+    // Verify session token integrity before allowing writes to an existing stored session.
+    const hasValidToken = verifySessionToken(
+      sessionId,
+      sessionToken,
+      this.config.sessionHmacSecret,
+    );
+    let sessionAlreadySaved = false;
+    if (this.store.enabled) {
+      try {
+        sessionAlreadySaved = await this.store.hasSession(sessionId);
+      } catch (err) {
+        console.error('Failed to check existing session:', err);
+      }
+      if (sessionAlreadySaved && !hasValidToken) {
+        throw new ChatServiceError(403, 'Invalid session token for this conversation.');
+      }
+    }
+
+    if (!this.modelClient.configured) {
+      throw new ChatServiceError(
+        503,
+        'The AI assistant is warming up and not connected yet. You can reach Loc directly at locphan2207@gmail.com.',
+      );
+    }
+
+    // Keep only the most recent rolling window of turns to bound input token cost.
+    const windowedMessages = messages.slice(-CONTEXT_WINDOW_MESSAGES).map((m) => ({
+      role: m.role,
+      content: m.role === 'user' ? m.content.trim().slice(0, MAX_USER_MESSAGE_CHARS) : m.content.trim().slice(0, 1500),
+    }));
+
+    const modelOutput = sanitizeModelOutput(
+      await this.modelClient.generateTurn({
+        character,
+        messages: windowedMessages,
+        systemInstruction: this.systemInstruction,
+      }),
+    );
+
+    const substantive = isSubstantiveSentiment(modelOutput.sentiment, trimmedUserMessage);
+    let shouldSave = substantive || sessionAlreadySaved;
+
+    if (shouldSave && this.store.enabled) {
+      try {
+        const result = await this.store.saveTurnIfFlagged({
+          sessionId,
+          character,
+          userMessage: trimmedUserMessage,
+          assistantReply: modelOutput.reply,
+          sentiment: modelOutput.sentiment,
+          emotion: modelOutput.emotion,
+          summary: modelOutput.summary,
+        });
+        shouldSave = result.saved;
+      } catch (err) {
+        console.error('Failed to persist flagged session:', err);
+      }
+    }
+
+    const issuedToken = signSessionToken(sessionId, this.config.sessionHmacSecret);
+
+    return {
+      reply: modelOutput.reply,
+      sentiment: modelOutput.sentiment,
+      emotion: modelOutput.emotion,
+      shouldSave,
+      sessionToken: issuedToken,
+      cards: modelOutput.cards,
+    };
+  }
+}

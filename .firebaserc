@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "portfolio-ai-locphan",
+    "production": "portfolio-ai-locphan"
+  }
+}
