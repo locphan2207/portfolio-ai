@@ -40,20 +40,16 @@ The interactive visual prototype has been verified end-to-end (60fps Canvas 2D, 
   - Per-particle interpolation (`lerpRate`): `0.42` during active morphs, tightening to `0.65` mid-settle and `0.88` once settled so fast-orbiting spheres stay completely round with zero tangential smear.
 
 ### 2.3 Character System (Random Selection on Page Load)
-Each time the page loads, the app randomly selects one character from the animal roster (all implemented in the client bundle; no developer tray shown in production, though an optional subtle switch or clean single-character session can be configured):
+Each time the page loads, the app randomly selects one of the **2 locked animal characters** (both implemented in the client bundle; no developer tray shown in production):
 
 | Character | 3D Dot Geometry | Signature Facial & Material Details |
 | :--- | :--- | :--- |
 | **Cute Cat** | Equal-area spherical dot lattice with sculpted 3D triangular upper ears and plump cheeks | Soft rose-pink inner ear dots, sparkling kawaii eyes, tiny pink dot nose, `:3` double-lobe cat mouth, rosy blush, delicate outer dot whiskers |
 | **Reindeer** | Equal-area spherical dot lattice + 300 back-pole dots sculpted into 3D tubular branched antlers + rounded side ears | Warm champagne-gold antlers (rotating in true 3D with head pitch/yaw/roll), warm cocoa-tinted coat, pulsing glowing ruby-red Rudolph dot nose with white shine dot |
-| **Penguin** | Plump egg-round spherical dot lattice | Deep tuxedo midnight-blue hood dipping into the classic M-curve forehead, bright snowy-white face patch, sparkling cyan-white eyes, glowing golden-orange diamond beak |
-
-> [!NOTE]
-> **Confirmation Item:** You mentioned *"We do both characters in the code"* after earlier picking the **3 animals** (Cute Cat, Reindeer, Penguin). This doc includes all 3 animals by default; let me know if you want to keep all 3 in the randomizer or narrow it to 2.
 
 #### Character Construction Invariants
-- **True Dot-Matrix Features:** Built on an exact 6,600-dot equal-area symmetric latitude-ring sphere (`72` horizontal rings, left-right mirror symmetric around `x = 0`). Eyes, mouth, nose/beak, blush, and masks light up **directly on the sphere’s spaced dots** with a dark negative-space margin (`bright: 0.032`) around eyes and mouth—never solid overlapping paint blobs.
-- **Zero Outline / Halo:** Soft front-lit volumetric diffuse shading (`frontSoft^1.15`) feathers gently darker into `#030407` at the edges—no Fresnel rim ring or halo line.
+- **True Dot-Matrix Features:** Built on an exact 6,600-dot equal-area symmetric latitude-ring sphere (`72` horizontal rings, left-right mirror symmetric around `x = 0`). Eyes, mouth, nose, blush, and whiskers light up **directly on the sphere’s spaced dots** with a dark negative-space margin (`bright: 0.032`) around eyes and mouth—never solid overlapping paint blobs.
+- **Zero Outline / Halo:** Soft front-lit volumetric diffuse shading (`frontSoft^1.10`) feathers gently darker into `#030407` at the edges—no Fresnel rim ring or halo line.
 - **Conserved Emotion FX:** `160` dots from the hidden back pole (`z ≈ -1`) peel off only when an emotion requires external particles: spaced falling blue dot teardrops (`crying`), popping golden sparkles (`laughing` / `excited`), 3 drifting spaced-dot `Z` letters (`sleepy`), and a crisp spaced-dot `!` (`surprised`).
 
 ### 2.4 Interactive State Machine & Idle Auto-Cycle
@@ -220,7 +216,7 @@ portfolio-ai/
 └── public/
     ├── index.html            # Gemini-style AI portfolio shell
     ├── styles.css            # Pitch-black dot UI & responsive layout
-    ├── dots-engine.js        # Unified 6,600-dot 3D engine (3 animals + 5 thinking modes)
+    ├── dots-engine.js        # Unified 6,600-dot 3D engine (Cute Cat + Reindeer + 5 thinking modes)
     ├── chat-client.js        # Chat flow, live typing reactions, thinking rotation, API client
     └── admin.html            # (Optional) Minimal Google-Sign-In viewer for saved sessions
 ```
@@ -229,8 +225,7 @@ portfolio-ai/
 
 ## 5. Open Backend Decisions to Discuss Next
 
-1. **Character Count:** Keep all **3 animals** (`Cute Cat`, `Reindeer`, `Penguin`) in the random page-load picker, or pick **2** of them?
-2. **Gemini API vs. Vertex AI:** Use **Google GenAI SDK (`GEMINI_API_KEY` via Secret Manager / env)** or **Vertex AI Gemini** directly via Cloud Run’s IAM service account (no static API key needed; requires a billed GCP project)?
-3. **Reading Saved Sessions:** Do you want a tiny built-in **`/admin` inbox page** (Google Sign-In locked to `locphan2207@gmail.com`) inside the app, or is reading saved sessions directly in the **Firebase / Cloud Firestore Console** enough for v1?
-4. **Streaming vs. Full JSON Reply:** Wait for the full structured JSON reply (~1.5–3s, naturally showcasing the thinking animation, with an optional minimum display floor like `1.8s` so fast replies don’t flicker), or stream tokens while showing the thinking animation until the first token arrives?
-5. **Custom Domain:** Deploy to a free `<name>.cloud.run` URL first, or plan to point `loc-phan.com` (or `ai.loc-phan.com`) to Cloud Run?
+1. **Gemini API vs. Vertex AI:** Use **Google GenAI SDK (`GEMINI_API_KEY` via Secret Manager / env)** or **Vertex AI Gemini** directly via Cloud Run’s IAM service account (no static API key needed; requires a billed GCP project)?
+2. **Reading Saved Sessions:** Do you want a tiny built-in **`/admin` inbox page** (Google Sign-In locked to `locphan2207@gmail.com`) inside the app, or is reading saved sessions directly in the **Firebase / Cloud Firestore Console** enough for v1?
+3. **Streaming vs. Full JSON Reply:** Wait for the full structured JSON reply (~1.5–3s, naturally showcasing the thinking animation, with an optional minimum display floor like `1.8s` so fast replies don’t flicker), or stream tokens while showing the thinking animation until the first token arrives?
+4. **Custom Domain:** Deploy to a free `<name>.cloud.run` URL first, or plan to point `loc-phan.com` (or `ai.loc-phan.com`) to Cloud Run?
