@@ -1,24 +1,22 @@
 /*
- * Client-side chat controller for Loc Phan's AI portfolio
- * - Connects Gemini-style chat UI with the 6,600-dot 3D engine
- * - Live typing reactions (alternates Excited / Sleepy + live sentiment preview)
- * - Full JSON /api/chat calls with instant thinking stop & emotion morph
- * - Safe DOM Markdown rendering (no raw HTML injection)
+ * Live chat client wiring the exact 6,600-dot 3D engine to POST /api/chat
+ * - Exact live sentiment typing analyzer & alternating Excited / Sleepy sessions
+ * - Global keydown-to-focus so typing anywhere immediately wakes the companion
+ * - Thinking stops immediately when the backend answer arrives, then reveals smoothly
+ * - Safe DOM Markdown rendering (bold, inline code, links, lists — zero raw HTML)
  */
 (function () {
   'use strict';
 
   const canvas = document.getElementById('dotCanvas');
+  const badgeEl = document.getElementById('statusBadge');
   const form = document.getElementById('chatForm');
-  const input = document.getElementById('chatInput');
+  const input = document.getElementById('promptInput');
+  const messagesEl = document.getElementById('messages');
   const sendBtn = document.getElementById('sendBtn');
-  const thread = document.getElementById('chatThread');
-  const starterChips = document.getElementById('starterChips');
   const newChatBtn = document.getElementById('newChatBtn');
 
-  if (!canvas || !form || !input || !sendBtn || !thread) return;
-
-  const engine = new window.DotPortfolioEngine(canvas);
+  if (!canvas || !form || !input || !messagesEl || !sendBtn) return;
 
   function generateUuidV4() {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -31,59 +29,60 @@
     });
   }
 
+  function detectSentiment(text) {
+    const s = text.toLowerCase();
+    if (/(haha|hehe|lol|lmao|rofl|funny|joke|hilarious|😂|🤣|😄)/.test(s)) {
+      return { emo: 'laughing', tag: 'funny sentiment' };
+    }
+    if (/(hate|terrible|awful|horrible|ugly|worst|bad|sucks|trash|stupid|broken|boring|annoying|disappoint|sad|cry|outage|3\s*a\.?m|pager|fail|crash|😢|😭|😡|👎)/.test(s)) {
+      return { emo: 'crying', tag: 'negative sentiment' };
+    }
+    if (/(love|amazing|awesome|great|cute|adorable|sweet|nice|good|best|brilliant|impressive|beautiful|fantastic|wonderful|clean|cool|thank|thanks|hire|appreciate|❤️|😍|🔥|✨)/.test(s)) {
+      return { emo: 'love', tag: 'positive sentiment' };
+    }
+    if (/(whoa|woah|omg|insane|crazy|unbelievable|no way|mind.?blown|\?!|🤯|😮)/.test(s)) {
+      return { emo: 'surprised', tag: 'surprised sentiment' };
+    }
+    return null;
+  }
+
+  let sentimentLabel = '';
   let sessionId = generateUuidV4();
   let sessionToken = undefined;
-  let messages = [];
-  let inFlight = false;
-  let neutralTypingMode = 'excited';
-  let blurIdleTimer = null;
+  let history = [];
+  let busy = false;
+  let typingBaseEmo = 'excited';
+  let typingSessionCount = 0;
+  let isTypingLocked = false;
+  let idleResumeTimer = null;
 
-  const SENTIMENT_PATTERNS = [
-    {
-      emotion: 'love',
-      regex: /\b(love|amazing|awesome|incredible|brilliant|fantastic|impressive|cool|great|beautiful|hire|recruiter|admire|wow\s+cool)\b/i,
-    },
-    {
-      emotion: 'laughing',
-      regex: /\b(haha|hehe|lol|lmao|rofl|funny|hilarious|joke|lmao|xd)\b/i,
-    },
-    {
-      emotion: 'crying',
-      regex: /\b(bad|awful|terrible|hate|broken|bug|sucks|disappointed|sad|worst|boring|ugly|annoying)\b/i,
-    },
-    {
-      emotion: 'surprised',
-      regex: /\b(whoa|woah|wtf|really\?|no way|insane|mind blown|crazy|surprised|3 a\.m\.|3am)\b|!\?|\?!/i,
-    },
-  ];
+  function syncChrome(snap) {
+    document.body.className =
+      `emo-${snap.emotion}` +
+      (snap.thinking ? ' is-thinking' : '') +
+      (snap.isChatting ? ' is-chatting' : '');
 
-  function detectLiveEmotion(text) {
-    for (const rule of SENTIMENT_PATTERNS) {
-      if (rule.regex.test(text)) {
-        return rule.emotion;
-      }
+    if (!badgeEl) return;
+    if (snap.thinking && snap.thinkMode === 'beacon') {
+      badgeEl.textContent = 'click surface to move beacon';
+      badgeEl.hidden = false;
+    } else if (snap.thinking && snap.thinkMode === 'lake') {
+      badgeEl.textContent = 'click water to drop a dribble';
+      badgeEl.hidden = false;
+    } else if (snap.isTyping && sentimentLabel) {
+      badgeEl.textContent = sentimentLabel;
+      badgeEl.hidden = false;
+    } else {
+      badgeEl.hidden = true;
     }
-    return neutralTypingMode;
   }
 
-  function resizeTextarea() {
-    input.style.height = 'auto';
-    input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
-  }
-
-  function syncSendButton() {
-    sendBtn.disabled = inFlight || input.value.trim().length === 0;
-  }
-
-  function enterChatMode() {
-    document.body.classList.add('is-chatting');
-    thread.hidden = false;
-    newChatBtn.hidden = false;
-    engine.setChatting(true);
-  }
+  const engine = window.createUnifiedDotEngine(canvas, {
+    onStateChange: syncChrome
+  });
+  syncChrome(engine.getSnapshot());
 
   function appendInlineMarkdown(parent, text) {
-    // Supports **bold**, `code`, and [label](https://... or mailto:...) safely via DOM nodes
     const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https:\/\/[^\s)]+|mailto:[^\s)]+)\))/g;
     let lastIndex = 0;
     let match;
@@ -123,6 +122,7 @@
   }
 
   function renderSafeMarkdown(container, markdown) {
+    container.textContent = '';
     const lines = String(markdown || '').split(/\r?\n/);
     let listEl = null;
 
@@ -149,15 +149,15 @@
     }
   }
 
-  function renderCards(cards) {
+  function renderInlineCards(cards) {
     if (!Array.isArray(cards) || cards.length === 0) return null;
     const grid = document.createElement('div');
-    grid.className = 'cards';
+    grid.className = 'inline-cards';
 
     for (const card of cards) {
       const hasUrl = typeof card.url === 'string' && card.url.length > 0;
       const el = document.createElement(hasUrl ? 'a' : 'div');
-      el.className = 'card';
+      el.className = 'icard';
       if (hasUrl) {
         el.href = card.url;
         if (card.url.startsWith('https://')) {
@@ -167,28 +167,20 @@
       }
 
       if (card.kicker) {
-        const kicker = document.createElement('span');
-        kicker.className = 'card__kicker';
-        kicker.textContent = card.kicker;
-        el.appendChild(kicker);
+        const k = document.createElement('span');
+        k.className = 'icard__k';
+        k.textContent = card.kicker;
+        el.appendChild(k);
       }
-
       const title = document.createElement('span');
-      title.className = 'card__title';
+      title.className = 'icard__t';
       title.textContent = card.title;
       el.appendChild(title);
 
       const desc = document.createElement('span');
-      desc.className = 'card__desc';
+      desc.className = 'icard__d';
       desc.textContent = card.desc;
       el.appendChild(desc);
-
-      if (hasUrl) {
-        const link = document.createElement('span');
-        link.className = 'card__link';
-        link.textContent = card.url.startsWith('mailto:') ? 'Email ↗' : 'Visit ↗';
-        el.appendChild(link);
-      }
 
       grid.appendChild(el);
     }
@@ -196,60 +188,117 @@
     return grid;
   }
 
-  function appendMessage({ role, content, cards, isError = false }) {
-    const wrap = document.createElement('article');
-    wrap.className = `msg msg--${role}${isError ? ' msg--error' : ''}`;
+  function revealReply(aMsg, textEl, fullReply, cards, isError) {
+    if (isError || engine.reduceMotion) {
+      renderSafeMarkdown(textEl, fullReply);
+      const cardsEl = renderInlineCards(cards);
+      if (cardsEl) aMsg.appendChild(cardsEl);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      busy = false;
+      sendBtn.disabled = false;
+      return;
+    }
 
+    const words = fullReply.split(' ');
+    let i = 0;
+    const timer = setInterval(() => {
+      i += 3;
+      renderSafeMarkdown(textEl, words.slice(0, i).join(' '));
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      if (i >= words.length) {
+        clearInterval(timer);
+        renderSafeMarkdown(textEl, fullReply);
+        const cardsEl = renderInlineCards(cards);
+        if (cardsEl) aMsg.appendChild(cardsEl);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        busy = false;
+        sendBtn.disabled = false;
+      }
+    }, 24);
+  }
+
+  function handleTypingState() {
+    if (busy) return;
+    clearTimeout(idleResumeTimer);
+    const val = input.value;
+    if (val.length > 0) {
+      if (!isTypingLocked) {
+        typingBaseEmo = (typingSessionCount % 2 === 0) ? 'excited' : 'sleepy';
+        typingSessionCount++;
+      }
+      isTypingLocked = true;
+      const sent = detectSentiment(val);
+      sentimentLabel = sent ? sent.tag : '';
+      engine.setTyping({
+        typing: true,
+        progress: Math.min(1, val.length / 34),
+        emotion: sent ? sent.emo : typingBaseEmo,
+        bounce: true
+      });
+    } else {
+      isTypingLocked = false;
+      sentimentLabel = '';
+      engine.setTyping({ typing: false, progress: 0, emotion: 'idle' });
+    }
+  }
+
+  function releaseTypingIfEmpty() {
+    if (busy) return;
+    if (input.value.trim().length > 0) return;
+    clearTimeout(idleResumeTimer);
+    idleResumeTimer = setTimeout(() => {
+      if (input.value.trim().length === 0 && document.activeElement !== input && !busy) {
+        isTypingLocked = false;
+        sentimentLabel = '';
+        engine.setTyping({ typing: false, progress: 0, emotion: 'idle' });
+      }
+    }, 1800);
+  }
+
+  input.addEventListener('input', handleTypingState);
+  input.addEventListener('blur', releaseTypingIfEmpty);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.activeElement === input) return;
+    if (e.key.length === 1 && !busy) {
+      input.focus();
+    }
+  });
+
+  async function sendPrompt(raw) {
+    const q = raw.trim();
+    if (!q || busy) return;
+
+    busy = true;
+    sendBtn.disabled = true;
+    input.value = '';
+    clearTimeout(idleResumeTimer);
+    isTypingLocked = false;
+    sentimentLabel = '';
+
+    const uMsg = document.createElement('div');
+    uMsg.className = 'msg msg--user';
     const bubble = document.createElement('div');
     bubble.className = 'msg__bubble';
-    if (role === 'user') {
-      bubble.textContent = content;
-    } else {
-      renderSafeMarkdown(bubble, content);
-    }
-    wrap.appendChild(bubble);
+    bubble.textContent = q;
+    uMsg.appendChild(bubble);
+    messagesEl.appendChild(uMsg);
 
-    const cardsEl = renderCards(cards);
-    if (cardsEl) wrap.appendChild(cardsEl);
-
-    thread.appendChild(wrap);
-    thread.scrollTop = thread.scrollHeight;
-    return wrap;
-  }
-
-  function appendThinkingIndicator() {
-    const wrap = document.createElement('div');
-    wrap.className = 'msg msg--assistant';
-    const pill = document.createElement('div');
-    pill.className = 'thinking-pill';
-    const dots = document.createElement('span');
-    dots.className = 'thinking-pill__dots';
-    dots.innerHTML = '<span></span><span></span><span></span>';
+    const aMsg = document.createElement('div');
+    aMsg.className = 'msg msg--ai';
     const label = document.createElement('span');
-    label.textContent = 'Thinking…';
-    pill.appendChild(dots);
-    pill.appendChild(label);
-    wrap.appendChild(pill);
-    thread.appendChild(wrap);
-    thread.scrollTop = thread.scrollHeight;
-    return wrap;
-  }
+    label.className = 'msg__label';
+    label.innerHTML = '<i></i>Loc’s AI';
+    const thinkRow = document.createElement('div');
+    thinkRow.className = 'thinking-row';
+    thinkRow.innerHTML = '<span class="thinking-dots"><span></span><span></span><span></span></span><span>Thinking…</span>';
+    aMsg.appendChild(label);
+    aMsg.appendChild(thinkRow);
+    messagesEl.appendChild(aMsg);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
 
-  async function sendMessage(rawText) {
-    const text = rawText.trim();
-    if (!text || inFlight) return;
-
-    inFlight = true;
-    clearTimeout(blurIdleTimer);
-    enterChatMode();
-    appendMessage({ role: 'user', content: text });
-    messages.push({ role: 'user', content: text });
-
-    input.value = '';
-    resizeTextarea();
-    syncSendButton();
-
-    const thinkingNode = appendThinkingIndicator();
+    history.push({ role: 'user', content: q });
     engine.startThinking();
 
     try {
@@ -260,21 +309,26 @@
           sessionId,
           sessionToken,
           character: engine.getCharacter(),
-          messages,
-        }),
+          messages: history
+        })
       });
 
       const data = await response.json().catch(() => ({}));
-      thinkingNode.remove();
+      thinkRow.remove();
+
+      const textEl = document.createElement('div');
+      textEl.className = 'msg__text';
+      aMsg.appendChild(textEl);
 
       if (!response.ok) {
         const errMsg =
           typeof data.error === 'string'
             ? data.error
             : 'Unable to reach the assistant right now. Please email Loc at locphan2207@gmail.com.';
+        textEl.classList.add('msg__text--error');
         engine.stopThinking('crying');
-        appendMessage({ role: 'assistant', content: errMsg, isError: true });
-        messages.pop();
+        history.pop();
+        revealReply(aMsg, textEl, errMsg, [], true);
         return;
       }
 
@@ -282,97 +336,50 @@
         sessionToken = data.sessionToken;
       }
 
-      // Stop thinking immediately and morph straight into the character with the returned emotion
-      engine.stopThinking(data.emotion || 'neutral');
-      appendMessage({
-        role: 'assistant',
-        content: data.reply || '',
-        cards: data.cards || [],
-      });
-      messages.push({ role: 'assistant', content: data.reply || '' });
+      const replyText = data.reply || '';
+      history.push({ role: 'assistant', content: replyText });
+
+      // Thinking stops immediately the instant the answer arrives!
+      engine.stopThinking(data.emotion || 'idle');
+      revealReply(aMsg, textEl, replyText, data.cards || [], false);
     } catch {
-      thinkingNode.remove();
+      thinkRow.remove();
+      const textEl = document.createElement('div');
+      textEl.className = 'msg__text msg__text--error';
+      aMsg.appendChild(textEl);
       engine.stopThinking('crying');
-      appendMessage({
-        role: 'assistant',
-        content:
-          'Connection hiccup — please try again in a moment or email Loc directly at [locphan2207@gmail.com](mailto:locphan2207@gmail.com).',
-        isError: true,
-      });
-      messages.pop();
-    } finally {
-      inFlight = false;
-      syncSendButton();
-      // Alternate default neutral typing expression for the next user typing session
-      neutralTypingMode = neutralTypingMode === 'excited' ? 'sleepy' : 'excited';
+      history.pop();
+      revealReply(
+        aMsg,
+        textEl,
+        'Connection hiccup — please try again in a moment or email Loc at [locphan2207@gmail.com](mailto:locphan2207@gmail.com).',
+        [],
+        true
+      );
     }
   }
-
-  input.addEventListener('input', () => {
-    clearTimeout(blurIdleTimer);
-    resizeTextarea();
-    syncSendButton();
-
-    const val = input.value;
-    if (val.length > 0) {
-      const progress = Math.min(val.length / 45, 1) * 2 - 1;
-      engine.setTypingState({
-        typing: true,
-        progress,
-        emotion: detectLiveEmotion(val),
-        keystroke: true,
-      });
-    } else {
-      engine.setTypingState({ typing: false, progress: 0, emotion: 'neutral' });
-    }
-  });
-
-  input.addEventListener('blur', () => {
-    if (input.value.trim().length === 0 && !inFlight) {
-      clearTimeout(blurIdleTimer);
-      blurIdleTimer = setTimeout(() => {
-        engine.setTypingState({ typing: false, progress: 0, emotion: 'neutral' });
-      }, 1800);
-    }
-  });
-
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      if (!sendBtn.disabled) {
-        void sendMessage(input.value);
-      }
-    }
-  });
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    void sendMessage(input.value);
+    void sendPrompt(input.value);
   });
 
-  if (starterChips) {
-    starterChips.addEventListener('click', (e) => {
-      const btn = e.target.closest('.chip');
-      if (!btn) return;
-      const prompt = btn.getAttribute('data-prompt') || btn.textContent || '';
-      void sendMessage(prompt);
+  document.querySelectorAll('.chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      void sendPrompt(chip.getAttribute('data-q') || chip.textContent || '');
+    });
+  });
+
+  if (newChatBtn) {
+    newChatBtn.addEventListener('click', () => {
+      if (busy) return;
+      sessionId = generateUuidV4();
+      sessionToken = undefined;
+      history = [];
+      isTypingLocked = false;
+      sentimentLabel = '';
+      messagesEl.textContent = '';
+      engine.resetToIdle();
     });
   }
-
-  newChatBtn.addEventListener('click', () => {
-    if (inFlight) return;
-    sessionId = generateUuidV4();
-    sessionToken = undefined;
-    messages = [];
-    thread.innerHTML = '';
-    thread.hidden = true;
-    newChatBtn.hidden = true;
-    document.body.classList.remove('is-chatting');
-    engine.resetToIdle();
-    input.value = '';
-    resizeTextarea();
-    syncSendButton();
-  });
-
-  syncSendButton();
 })();

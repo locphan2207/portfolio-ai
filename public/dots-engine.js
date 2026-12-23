@@ -1,1187 +1,1116 @@
 /*
- * Unified 6,600-Dot 3D Canvas Engine for Loc Phan's AI Portfolio
- * - Exact 100 x 66 (TOTAL = 6,600) conserved particle pool over #030407
- * - 2 locked animal characters (Cute Cat & Reindeer), randomly chosen on page load
- * - Equal-area 72-ring symmetric sphere with direct dot-matrix facial features
- * - 160 conserved back-pole emotion FX dots + 300 antler dots (Reindeer)
- * - 5 rotating 3D thinking animations (Gemini 3 Dots, 3-Body Spheres, Beacon Surface,
- *   3D Frequency Waves, Lake Surface)
- * - 60fps Canvas 2D, zero external runtime dependencies, prefers-reduced-motion support
+ * Exact Unified 6,600-Dot 3D Particle Engine ported verbatim from
+ * prototype design/loc_ai_unified_dots.html
+ *
+ * - 100 x 66 (6,600) conserved particle pool over #030407
+ * - Randomly selects Cute Cat or Reindeer on page load
+ * - Rotates all 5 thinking animations (random initial offset, no back-to-back repeats)
+ * - Exact character geometry, direct dot-matrix face features, back-pole emotion FX,
+ *   idle auto-cycle (7.5s character <-> 6.0s flying dots wave), and interactive Beacon/Lake clicks
  */
 (function () {
   'use strict';
 
-  const COLS = 100;
-  const ROWS = 66;
-  const TOTAL = COLS * ROWS; // 6,600 conserved dots
-  const FX_COUNT = 160; // back-pole emotion FX dots
-  const ANTLER_COUNT = 300; // back-pole reindeer antler dots
-  const SPHERE_RINGS = 72;
-
-  const THINK_SPHERE_DOTS = 900; // 3 x 900 = 2,700
-  const THINK_GRID_COLS = 78;
-  const THINK_GRID_ROWS = 50; // 78 x 50 = 3,900 -> 2,700 + 3,900 = 6,600 exact
-  const WAVE_RIBBONS = 22;
-  const WAVE_PER_RIBBON = TOTAL / WAVE_RIBBONS; // 300 exact
-
-  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const smoothstep = (e0, e1, x) => {
-    const t = clamp((x - e0) / (e1 - e0), 0, 1);
-    return t * t * (3 - 2 * t);
+  const THINK_ROTATION = ['gemini3', 'threebody', 'beacon', 'freq', 'lake'];
+  const THINK_LABELS = {
+    gemini3: 'Gemini 3 Dots',
+    threebody: '3-Body Spheres',
+    beacon: 'Beacon Surface',
+    freq: '3D Frequency Waves',
+    lake: 'Lake Surface'
   };
 
-  const COLORS = {
-    gold: [246, 196, 83],
-    rose: [255, 107, 147],
-    ice: [100, 181, 255],
-    mint: [86, 227, 190],
-    white: [244, 249, 255],
-    pinkInner: [255, 144, 184],
-    antlerGold: [244, 211, 148],
-    rudolphRed: [255, 58, 86],
-    cocoaTint: [204, 178, 164],
-  };
+  function createUnifiedDotEngine(canvas, options) {
+    const onStateChange = (options && options.onStateChange) || function () {};
+    const ctx = canvas.getContext('2d');
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function twilightColor(u, v) {
-    const r = Math.round(lerp(96, 152, clamp(u, 0, 1)));
-    const g = Math.round(lerp(166, 216, clamp(v, 0, 1)));
-    const b = Math.round(lerp(242, 252, clamp((u + v) * 0.5, 0, 1)));
-    return [r, g, b];
-  }
-
-  function buildEqualAreaSphere(count, rings) {
-    const pts = [];
-    const ringCounts = [];
-    let sumWeight = 0;
-    const weights = [];
-
-    for (let r = 0; r < rings; r++) {
-      const phi = ((r + 0.5) / rings) * Math.PI;
-      const w = Math.sin(phi);
-      weights.push(w);
-      sumWeight += w;
+    let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+    function resize() {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.floor(W * DPR);
+      canvas.height = Math.floor(H * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     }
+    resize();
+    window.addEventListener('resize', resize);
 
-    let allocated = 0;
-    for (let r = 0; r < rings; r++) {
-      let n = Math.max(2, Math.round((weights[r] / sumWeight) * count));
-      if (n % 2 === 1) n += 1; // enforce left-right mirror symmetry around x = 0
-      ringCounts.push(n);
-      allocated += n;
-    }
+    const COLS = 100, ROWS = 66, TOTAL = COLS * ROWS;
 
-    // Adjust middle rings in pairs so total equals count exactly
-    let diff = count - allocated;
-    let cursor = Math.floor(rings / 2);
-    let step = 0;
-    while (diff !== 0) {
-      const idx = clamp(cursor + (step % 2 === 0 ? Math.floor(step / 2) : -Math.ceil(step / 2)), 1, rings - 2);
-      if (diff > 0) {
-        ringCounts[idx] += 2;
-        diff -= 2;
-      } else if (ringCounts[idx] > 4) {
-        ringCounts[idx] -= 2;
-        diff += 2;
+    /* ── Equal-area symmetric spherical dot-matrix builder (any dot count!) ── */
+    function buildEqualAreaRings(count) {
+      const R = Math.max(8, Math.round(Math.sqrt((count * Math.PI) / 4)));
+      const dPhi = Math.PI / R;
+      const ringCounts = [];
+      let sum = 0;
+      for (let r = 0; r < R; r++) {
+        const phi = (r + 0.5) * dPhi;
+        const n = Math.max(1, Math.round((2 * Math.PI * Math.sin(phi)) / dPhi));
+        ringCounts.push(n);
+        sum += n;
       }
-      step += 1;
-      if (step > rings * 4) break;
-    }
-
-    for (let r = 0; r < rings; r++) {
-      const phi = ((r + 0.5) / rings) * Math.PI;
-      const y = Math.cos(phi);
-      const sinP = Math.sin(phi);
-      const n = ringCounts[r];
-      const half = n / 2;
-      for (let j = 0; j < half; j++) {
-        // Symmetric azimuth pairs across x = 0 facing +z
-        const theta = ((j + 0.5) / half) * Math.PI;
-        const x = Math.sin(theta) * sinP;
-        const z = Math.cos(theta) * sinP;
-        pts.push({ x, y, z, ring: r });
-        pts.push({ x: -x, y, z, ring: r });
+      let diff = count - sum;
+      let ptr = Math.floor(R * 0.25);
+      while (diff !== 0) {
+        if (diff > 0) { ringCounts[ptr]++; diff--; }
+        else if (ringCounts[ptr] > 4) { ringCounts[ptr]--; diff++; }
+        ptr = (ptr + 1) % R;
       }
-    }
-
-    while (pts.length > count) pts.pop();
-    while (pts.length < count) pts.push({ x: 0, y: 0, z: -1, ring: rings - 1 });
-
-    // Sort so back-pole dots (lowest z) sit at the end of the array for clean FX/antler peeling
-    pts.sort((a, b) => b.z - a.z);
-    return pts;
-  }
-
-  function buildAntlerTargets(count) {
-    // 3D tubular branched antlers (left/right mirror symmetric, 150 dots per side)
-    const out = [];
-    const perSide = Math.floor(count / 2);
-    const branches = [
-      // Main curved beam
-      { p0: [0.22, 0.84, 0.04], p1: [0.46, 1.18, -0.02], p2: [0.68, 1.52, 0.08], r0: 0.055, r1: 0.032, n: 64 },
-      // Forward brow tine
-      { p0: [0.34, 1.02, 0.02], p1: [0.38, 1.16, 0.24], p2: [0.42, 1.32, 0.36], r0: 0.036, r1: 0.02, n: 26 },
-      // Mid outer tine
-      { p0: [0.49, 1.24, 0.01], p1: [0.66, 1.32, -0.06], p2: [0.80, 1.44, -0.04], r0: 0.034, r1: 0.019, n: 28 },
-      // Upper crown fork
-      { p0: [0.58, 1.38, 0.04], p1: [0.56, 1.54, 0.14], p2: [0.52, 1.66, 0.20], r0: 0.03, r1: 0.018, n: 32 },
-    ];
-
-    for (const side of [1, -1]) {
-      let sideCount = 0;
-      for (const b of branches) {
-        for (let i = 0; i < b.n && sideCount < perSide; i++) {
-          const t = (i + 0.5) / b.n;
-          const omt = 1 - t;
-          const cx = omt * omt * b.p0[0] + 2 * omt * t * b.p1[0] + t * t * b.p2[0];
-          const cy = omt * omt * b.p0[1] + 2 * omt * t * b.p1[1] + t * t * b.p2[1];
-          const cz = omt * omt * b.p0[2] + 2 * omt * t * b.p1[2] + t * t * b.p2[2];
-          const rad = lerp(b.r0, b.r1, t);
-          const ang = i * 2.39996;
+      const out = [];
+      for (let r = 0; r < R; r++) {
+        const phi = (r + 0.5) * dPhi;
+        const sinP = Math.sin(phi);
+        const y = -Math.cos(phi);
+        const n = ringCounts[r];
+        for (let j = 0; j < n; j++) {
+          const theta = ((j + 0.5) / n - 0.5) * Math.PI * 2;
           out.push({
-            x: side * (cx + Math.cos(ang) * rad),
-            y: cy + Math.sin(ang) * rad * 0.65,
-            z: cz + Math.sin(ang) * rad,
+            x: sinP * Math.sin(theta),
+            y,
+            z: sinP * Math.cos(theta)
           });
-          sideCount += 1;
         }
       }
+      return out;
     }
-    while (out.length < count) out.push({ x: 0, y: 0.9, z: -0.1 });
-    return out;
-  }
 
-  function buildCharacterGeometry(character) {
-    const sphere = buildEqualAreaSphere(TOTAL, SPHERE_RINGS);
-    const antlers = character === 'reindeer' ? buildAntlerTargets(ANTLER_COUNT) : [];
-    const base = new Float32Array(TOTAL * 3);
-    const meta = new Uint8Array(TOTAL); // 0=body, 1=innerEar, 2=antler, 3=whisker, 4=fxPool
-
-    const fxStart = TOTAL - FX_COUNT;
-    const antlerStart = character === 'reindeer' ? fxStart - ANTLER_COUNT : fxStart;
-
-    for (let i = 0; i < TOTAL; i++) {
-      const p = sphere[i];
-      let x = p.x;
-      let y = p.y;
-      let z = p.z;
-      let kind = 0;
-
-      if (i >= fxStart) {
-        kind = 4;
-      } else if (character === 'reindeer' && i >= antlerStart) {
-        const a = antlers[i - antlerStart];
-        x = a.x;
-        y = a.y;
-        z = a.z;
-        kind = 2;
-      } else if (character === 'cat') {
-        // Plump cheeks
-        const cheekBand = Math.exp(-Math.pow((y + 0.18) / 0.34, 2));
-        x *= 1.0 + 0.11 * cheekBand;
-        y *= 0.94;
-
-        // Sculpted 3D triangular upper ears on top-left and top-right
-        const ax = Math.abs(x);
-        if (y > 0.34 && ax > 0.24 && ax < 0.86 && z > -0.42) {
-          const earCenter = 0.56;
-          const dx = Math.abs(ax - earCenter);
-          const dy = clamp((y - 0.38) / 0.55, 0, 1);
-          const cone = Math.max(0, 1 - dx / (0.28 * (1 - dy * 0.42) + 0.04));
-          if (cone > 0) {
-            const lift = cone * cone * 0.56 * smoothstep(0.32, 0.72, y);
-            y += lift;
-            x += Math.sign(x) * lift * 0.26;
-            z *= 0.86;
-            if (z > 0.14 && cone > 0.52 && y > 0.72) {
-              kind = 1; // soft rose-pink inner ear dots
+    /* ── Build 3D tubular branched Reindeer Antlers (300 spaced dots: 150 left + 150 right) ── */
+    function buildAntlerPoints(count) {
+      const half = Math.floor(count / 2);
+      const out = [];
+      for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+        const s = sideIdx === 0 ? -1 : 1;
+        let written = 0;
+        function addTube(ptsCurve, rings, perRing, radBase, radTip) {
+          for (let r = 0; r < rings && written < half; r++) {
+            const u = r / Math.max(1, rings - 1);
+            const f = u * (ptsCurve.length - 1);
+            const i0 = Math.min(ptsCurve.length - 2, Math.floor(f));
+            const frac = f - i0;
+            const p0 = ptsCurve[i0], p1 = ptsCurve[i0 + 1];
+            const cx = p0[0] + (p1[0] - p0[0]) * frac;
+            const cy = p0[1] + (p1[1] - p0[1]) * frac;
+            const cz = p0[2] + (p1[2] - p0[2]) * frac;
+            const rad = radBase + (radTip - radBase) * u;
+            for (let k = 0; k < perRing && written < half; k++) {
+              const ang = (k / perRing) * Math.PI * 2 + r * 0.5;
+              out.push({
+                x: s * (cx + Math.cos(ang) * rad),
+                y: cy + Math.sin(ang) * rad * 0.45,
+                z: cz + Math.sin(ang) * rad
+              });
+              written++;
             }
           }
         }
+        addTube([[0.34, -0.82, 0.04], [0.44, -1.04, 0.05], [0.58, -1.24, 0.02], [0.66, -1.42, -0.02]], 16, 5, 0.040, 0.020);
+        addTube([[0.45, -1.06, 0.05], [0.36, -1.22, 0.14], [0.30, -1.34, 0.18]], 9, 4, 0.030, 0.016);
+        addTube([[0.55, -1.19, 0.03], [0.72, -1.24, 0.02], [0.82, -1.33, 0.00]], 8, 4, 0.028, 0.015);
+        while (written < half) {
+          const u = written / half;
+          out.push({ x: s * (0.48 + u * 0.16), y: -1.12 - u * 0.24, z: 0.04 });
+          written++;
+        }
+      }
+      return out;
+    }
 
-        // Delicate outer dot whiskers from cheek edge dots
-        if (
-          kind === 0 &&
-          z > 0.12 &&
-          z < 0.55 &&
-          Math.abs(x) > 0.82 &&
-          Math.abs(y + 0.14) < 0.22 &&
-          i % 13 === 0
-        ) {
-          const wRow = y > -0.06 ? 1 : y < -0.2 ? -1 : 0;
-          const ext = 0.22 + ((i * 7) % 10) * 0.025;
-          x += Math.sign(x) * ext;
-          y += wRow * 0.04;
-          kind = 3;
+    const MINI_DOTS_PER_SPHERE = 900;
+    const miniSpherePts = buildEqualAreaRings(MINI_DOTS_PER_SPHERE);
+
+    const rawHead = buildEqualAreaRings(TOTAL);
+    const charSphere = rawHead.map(({ x, y, z }) => {
+      const absX = Math.abs(x);
+      const signX = x >= 0 ? 1 : -1;
+
+      // 1) Cute Cat head
+      const dEar = Math.hypot((absX - 0.54) / 0.30, (y + 0.72) / 0.30, (z - 0.04) / 0.42);
+      let cxCat = x * 1.09, cyCat = y * 0.91 + 0.06, czCat = z * 0.94;
+      let isCatInnerEar = false;
+      if (dEar < 1.0 && y < -0.34) {
+        const lift = Math.pow(1 - dEar, 1.38) * 0.48;
+        cxCat += signX * lift * 0.30;
+        cyCat -= lift * 0.96;
+        czCat += lift * 0.05;
+        if (z > 0.04 && dEar < 0.54 && y < -0.52) isCatInnerEar = true;
+      }
+      if (y > 0.05 && y < 0.65) {
+        cxCat *= (1 + Math.sin(((y - 0.05) / 0.60) * Math.PI) * 0.065);
+      }
+
+      // 2) Reindeer head
+      const dREar = Math.hypot((absX - 0.78) / 0.24, (y + 0.42) / 0.24, (z - 0.02) / 0.34);
+      let cxDeer = x * 1.02, cyDeer = y * 0.96 + 0.06, czDeer = z * 0.96;
+      let isDeerInnerEar = false;
+      if (dREar < 1.0 && absX > 0.54) {
+        const liftR = Math.pow(1 - dREar, 1.35) * 0.34;
+        cxDeer += signX * liftR * 0.96;
+        cyDeer -= liftR * 0.28;
+        if (z > 0.05 && dREar < 0.55) isDeerInnerEar = true;
+      }
+
+      return {
+        x, y, z,
+        cxCat, cyCat, czCat, isCatInnerEar,
+        cxDeer, cyDeer, czDeer, isDeerInnerEar
+      };
+    });
+
+    const ANTLER_COUNT = 300;
+    const FX_COUNT = 160;
+    const antlerPts = buildAntlerPoints(ANTLER_COUNT);
+
+    const backOrder = charSphere
+      .map((sp, i) => ({ i, z: sp.z }))
+      .sort((a, b) => a.z - b.z);
+    const fxRankArr = new Int32Array(TOTAL).fill(-1);
+    const antlerRankArr = new Int32Array(TOTAL).fill(-1);
+    for (let k = 0; k < FX_COUNT; k++) fxRankArr[backOrder[k].i] = k;
+    for (let k = 0; k < ANTLER_COUNT; k++) antlerRankArr[backOrder[FX_COUNT + k].i] = k;
+
+    const pts = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const idx = r * COLS + c;
+        const u = (c / (COLS - 1)) * 2 - 1;
+        const v = (r / (ROWS - 1)) * 2 - 1;
+
+        const bodyId = idx % 3;
+        const localIdx = Math.floor(idx / 3);
+        const isMiniSurface = localIdx < MINI_DOTS_PER_SPHERE;
+        const mp = isMiniSurface ? miniSpherePts[localIdx] : { x: 0, y: 0, z: 0 };
+        const extraIdx = Math.max(0, localIdx - MINI_DOTS_PER_SPHERE);
+
+        const gwIdx = bodyId * 1300 + extraIdx;
+        const gwU = ((gwIdx % 78) / 77) * 2 - 1;
+        const gwV = (Math.floor(gwIdx / 78) / 49) * 2 - 1;
+
+        const cs = charSphere[idx];
+        pts.push({
+          u, v, r, c,
+          dist: Math.hypot(u, v),
+          sx: cs.x, sy: cs.y, sz: cs.z,
+          cxCat: cs.cxCat, cyCat: cs.cyCat, czCat: cs.czCat, isCatInnerEar: cs.isCatInnerEar,
+          cxDeer: cs.cxDeer, cyDeer: cs.cyDeer, czDeer: cs.czDeer, isDeerInnerEar: cs.isDeerInnerEar,
+          fxRank: fxRankArr[idx],
+          antlerRank: antlerRankArr[idx],
+          bodyId, isMiniSurface, lx: mp.x, ly: mp.y, lz: mp.z,
+          gwU, gwV,
+          px: u * 1.38, py: v * 1.18, pz: 0
+        });
+      }
+    }
+
+    const ambientDribbles = [
+      { baseU: -0.52, baseV: -0.22, offset: 0.00, speed: 0.19 },
+      { baseU:  0.46, baseV:  0.18, offset: 0.18, speed: 0.17 },
+      { baseU: -0.14, baseV:  0.34, offset: 0.36, speed: 0.21 },
+      { baseU:  0.22, baseV: -0.36, offset: 0.54, speed: 0.18 },
+      { baseU: -0.68, baseV:  0.28, offset: 0.72, speed: 0.16 },
+      { baseU:  0.64, baseV: -0.16, offset: 0.88, speed: 0.20 }
+    ];
+    let userDribble = { u: 0, v: 0, startT: -99 };
+
+    /* ── Production State Machine ── */
+    // Randomly select Cute Cat or Reindeer on page load (DESIGN.md §2.3)
+    const charStyle = Math.random() < 0.5 ? 'cat' : 'reindeer';
+    // Random starting offset in the 5-animation rotation (DESIGN.md §2.5)
+    let thinkRotationCursor = Math.floor(Math.random() * THINK_ROTATION.length);
+    let thinkMode = THINK_ROTATION[thinkRotationCursor];
+    let activeEmo = 'idle'; // 'idle' | 'excited' | 'sleepy' | 'love' | 'laughing' | 'crying' | 'surprised'
+    let isThinkingState = false;
+    let isChatting = false;
+    let isTypingLocked = false;
+    let typingProgress = 0;
+    let keyBounce = 0;
+
+    const CHAR_CYCLE_SEC = 7.5;
+    const WAVE_CYCLE_SEC = 6.0;
+    let cycleElapsed = 0;
+    let autoShowsChar = true;
+
+    let thinkBlend = 0;
+    let charBlend = 1;
+    let headYaw = 0, headPitch = 0, headRoll = 0;
+
+    let t = 0.6;
+    let lastFrameMs = performance.now();
+    let mouseX = 0, mouseY = 0, smoothMX = 0, smoothMY = 0;
+    let beaconU = 0.12, beaconV = -0.08;
+
+    window.addEventListener('pointermove', (e) => {
+      mouseX = (e.clientX / Math.max(1, W)) * 2 - 1;
+      mouseY = (e.clientY / Math.max(1, H)) * 2 - 1;
+    }, { passive: true });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!isThinkingState) return;
+      const cu = ((e.clientX / Math.max(1, W)) * 2 - 1) * 0.9;
+      const cv = ((e.clientY / Math.max(1, H)) * 2 - 1) * 0.9;
+      if (thinkMode === 'beacon') {
+        beaconU = cu;
+        beaconV = cv;
+      } else if (thinkMode === 'lake') {
+        userDribble = { u: cu, v: cv, startT: t };
+      }
+    });
+
+    function shouldShowCharacter() {
+      if (isThinkingState) return false;
+      if (isTypingLocked || isChatting) return true;
+      return autoShowsChar;
+    }
+
+    /* ── Evaluate Dot-Matrix Face for the 2 Animal Characters (Cute Cat, Reindeer) ── */
+    function evalFaceMatrix(p, emo, time, blinkAmt, style) {
+      const sx = p.sx, sy = p.sy, sz = p.sz;
+      const isCat = (style === 'cat');
+      const isDeer = (style === 'reindeer');
+
+      if (isCat && p.isCatInnerEar) {
+        return { rC: 255, gC: 146, bC: 186, bright: 0.72, sz: 1.24, popZ: 0.012 };
+      }
+      if (isDeer && p.isDeerInnerEar) {
+        return { rC: 255, gC: 186, bC: 142, bright: 0.72, sz: 1.22, popZ: 0.012 };
+      }
+
+      if (sz <= 0.14) return null;
+
+      const exL = -0.34, exR = 0.34;
+      const eyBase = (emo === 'excited') ? 0.03 : 0.00;
+      const isRight = sx >= 0;
+      const ex = isRight ? exR : exL;
+      const dx = sx - ex;
+      const dy = sy - eyBase;
+
+      let hitEye = false, hitGlint = false, hitMouth = false;
+      let hitNose = false, hitCheek = false, hitWhisker = false;
+      let inDarkMargin = false;
+
+      if (emo === 'laughing') {
+        const halfW = 0.155;
+        if (Math.abs(dx) <= halfW) {
+          const yArc = (eyBase + 0.025) - Math.cos((dx / halfW) * Math.PI * 0.5) * 0.11;
+          const d = Math.abs(sy - yArc);
+          if (d <= 0.034) hitEye = true;
+          else if (d <= 0.085) inDarkMargin = true;
+        } else if (Math.hypot(dx, sy - (eyBase + 0.01)) <= 0.19) {
+          inDarkMargin = true;
+        }
+      } else if (emo === 'crying') {
+        const halfW = 0.15;
+        if (Math.abs(dx) <= halfW) {
+          const droop = (isRight ? dx : -dx) * 0.32;
+          const yArc = eyBase + droop - Math.cos((dx / halfW) * Math.PI * 0.5) * 0.042;
+          const d = Math.abs(sy - yArc);
+          if (d <= 0.034) hitEye = true;
+          else if (d <= 0.085) inDarkMargin = true;
+        } else if (Math.hypot(dx, sy - eyBase) <= 0.19) {
+          inDarkMargin = true;
+        }
+      } else if (emo === 'love') {
+        const beat = 1 + Math.pow(Math.max(0, Math.sin(time * 4.4)), 4) * 0.13;
+        const hx = dx / (0.145 * beat);
+        const hy = -(sy - eyBase) / (0.145 * beat);
+        const vHeart = Math.pow(hx * hx + hy * hy - 1, 3) - hx * hx * hy * hy * hy;
+        if (vHeart <= 0.05) hitEye = true;
+        else if (Math.hypot(dx, sy - eyBase) <= 0.21) inDarkMargin = true;
+      } else if (emo === 'surprised') {
+        const d = Math.hypot(dx, sy - eyBase);
+        if (Math.abs(d - 0.132) <= 0.031) hitEye = true;
+        else if (d <= 0.044) hitGlint = true;
+        else if (d <= 0.195) inDarkMargin = true;
+      } else if (emo === 'sleepy') {
+        const halfW = 0.15;
+        if (Math.abs(dx) <= halfW) {
+          const yArc = (eyBase + 0.01) + Math.cos((dx / halfW) * Math.PI * 0.5) * 0.065;
+          const d = Math.abs(sy - yArc);
+          if (d <= 0.034) hitEye = true;
+          else if (d <= 0.085) inDarkMargin = true;
+        } else if (Math.hypot(dx, sy - (eyBase + 0.02)) <= 0.19) {
+          inDarkMargin = true;
+        }
+      } else if (emo === 'excited') {
+        const cRad = 0.132;
+        const cCenterY = eyBase + 0.045;
+        const cd = Math.hypot(dx, sy - cCenterY);
+        if (sy <= cCenterY + 0.015 && Math.abs(cd - cRad) <= 0.034) {
+          hitEye = true;
+        } else if (sy <= cCenterY + 0.05 && cd <= cRad + 0.075) {
+          inDarkMargin = true;
         }
       } else {
-        // Reindeer head: softly elongated snout + rounded side ears
-        const snout = Math.exp(-((x * x) / 0.16 + Math.pow((y + 0.16) / 0.18, 2)));
-        if (z > 0.1) {
-          z += snout * 0.24;
-          y -= snout * 0.03;
+        const rx = 0.125;
+        const ry = Math.max(0.028, 0.138 * (1 - blinkAmt * 0.88));
+        const eNorm = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+        if (eNorm <= 1.0) {
+          const g1 = Math.hypot(dx + 0.040, dy + 0.044);
+          if (blinkAmt < 0.3 && g1 <= 0.043) hitGlint = true;
+          else hitEye = true;
+        } else if (Math.hypot(dx / (rx + 0.058), dy / (ry + 0.058)) <= 1.0) {
+          inDarkMargin = true;
         }
-        x *= 0.96;
-        y *= 1.03;
+      }
 
-        // Rounded side ears
-        const ax = Math.abs(x);
-        if (y > 0.16 && y < 0.68 && ax > 0.66 && z > -0.35 && z < 0.45) {
-          const earProx = Math.exp(-Math.pow((y - 0.42) / 0.18, 2));
-          x += Math.sign(x) * earProx * 0.34;
-          y += earProx * 0.1;
-          if (z > 0.08 && earProx > 0.65 && ax > 0.78) {
-            kind = 1;
+      if (isCat) {
+        const ny = (emo === 'excited') ? 0.105 : 0.085;
+        if (Math.hypot(sx / 0.048, (sy - ny) / 0.032) <= 1.0) hitNose = true;
+      } else if (isDeer) {
+        const ny = (emo === 'excited') ? 0.115 : 0.095;
+        const nD = Math.hypot(sx / 0.098, (sy - ny) / 0.078);
+        if (nD <= 1.0) {
+          if (Math.hypot(sx + 0.032, sy - (ny - 0.024)) <= 0.028) hitGlint = true;
+          else hitNose = true;
+        } else if (nD <= 1.48) {
+          inDarkMargin = true;
+        }
+      }
+
+      const mShift = isDeer ? 0.06 : 0.0;
+      if (emo === 'laughing') {
+        if (Math.abs(sx) <= 0.18) {
+          const yArc = (0.185 + mShift) + Math.cos((sx / 0.18) * Math.PI * 0.5) * 0.115;
+          const d = Math.abs(sy - yArc);
+          if (d <= 0.035) hitMouth = true;
+          else if (d <= 0.085) inDarkMargin = true;
+        }
+      } else if (emo === 'excited') {
+        if (isCat) {
+          if (Math.abs(sx) <= 0.175) {
+            const lobe = Math.abs(Math.sin((sx / 0.175) * Math.PI));
+            const yCatM = 0.175 + lobe * 0.072;
+            const d = Math.abs(sy - yCatM);
+            if (d <= 0.034) hitMouth = true;
+            else if (d <= 0.082) inDarkMargin = true;
+          }
+        } else {
+          if (Math.abs(sx) <= 0.155) {
+            const yArc = (0.185 + mShift) + Math.cos((sx / 0.155) * Math.PI * 0.5) * 0.085;
+            const d = Math.abs(sy - yArc);
+            if (d <= 0.035) hitMouth = true;
+            else if (d <= 0.082) inDarkMargin = true;
+          }
+        }
+      } else if (emo === 'crying') {
+        if (Math.abs(sx) <= 0.175) {
+          const qv = Math.sin(time * 14 + sx * 12) * 0.008;
+          const yArc = (0.28 + mShift) - Math.cos((sx / 0.175) * Math.PI * 0.5) * 0.090 + qv;
+          const d = Math.abs(sy - yArc);
+          if (d <= 0.035) hitMouth = true;
+          else if (d <= 0.082) inDarkMargin = true;
+        }
+      } else if (emo === 'surprised') {
+        const oNorm = Math.hypot(sx / 0.072, (sy - (0.22 + mShift)) / 0.098);
+        if (Math.abs(oNorm - 1.0) <= 0.34) hitMouth = true;
+        else if (oNorm <= 1.55) inDarkMargin = true;
+      } else if (emo === 'sleepy') {
+        const rB = 0.046 + Math.sin(time * 1.5) * 0.012;
+        const d = Math.hypot(sx, sy - (0.21 + mShift));
+        if (d <= rB) hitMouth = true;
+        else if (d <= rB + 0.056) inDarkMargin = true;
+      } else {
+        if (isCat) {
+          if (Math.abs(sx) <= 0.185) {
+            const lobe = Math.abs(Math.sin((sx / 0.185) * Math.PI));
+            const yCatM = 0.165 + lobe * 0.068;
+            const d = Math.abs(sy - yCatM);
+            if (d <= 0.033) hitMouth = true;
+            else if (d <= 0.080) inDarkMargin = true;
+          }
+        } else {
+          const halfW = emo === 'love' ? 0.17 : 0.148;
+          const depth = emo === 'love' ? 0.082 : 0.060;
+          if (Math.abs(sx) <= halfW) {
+            const yArc = (0.185 + mShift) + Math.cos((sx / halfW) * Math.PI * 0.5) * depth;
+            const d = Math.abs(sy - yArc);
+            if (d <= 0.035) hitMouth = true;
+            else if (d <= 0.080) inDarkMargin = true;
           }
         }
       }
 
-      base[i * 3] = x;
-      base[i * 3 + 1] = y;
-      base[i * 3 + 2] = z;
-      meta[i] = kind;
-    }
+      const chY = (emo === 'excited') ? 0.18 : 0.15;
+      const chX = 0.50;
+      const chNorm = Math.hypot((Math.abs(sx) - chX) / 0.10, (sy - chY) / 0.054);
+      if (chNorm <= 1.0 && !hitEye && !hitMouth && emo !== 'crying') hitCheek = true;
 
-    return { base, meta, fxStart, antlerStart };
-  }
+      if (isCat && Math.abs(sx) >= 0.58 && Math.abs(sx) <= 0.84) {
+        const wx = Math.abs(sx) - 0.58;
+        const w1 = Math.abs(sy - (0.09 - wx * 0.12));
+        const w2 = Math.abs(sy - (0.21 + wx * 0.14));
+        if (w1 <= 0.025 || w2 <= 0.025) hitWhisker = true;
+      }
 
-  function evaluateFaceFeature(x, y, z, character, emotion, t) {
-    // Only light up front hemisphere face dots directly on the sphere
-    if (z < 0.34) return null;
-
-    const ax = Math.abs(x);
-    const eyeX = 0.31;
-    const eyeY = 0.12;
-    const dx = ax - eyeX;
-    const dy = y - eyeY;
-    const eyeDist = Math.hypot(dx, dy);
-
-    // 1. Eyes + negative-space margin (bright: 0.032)
-    let inEye = false;
-    let inEyeMargin = false;
-    let eyeColor = COLORS.white;
-    let eyeSparkle = false;
-
-    if (emotion === 'love') {
-      const hx = dx / 0.145;
-      const hy = (dy - 0.01) / 0.135;
-      const pulse = 1 + 0.09 * Math.sin(t * 7.2);
-      const sx = hx / pulse;
-      const sy = hy / pulse;
-      const heart = Math.pow(sx * sx + sy * sy - 1, 3) - sx * sx * sy * sy * sy;
-      if (heart < 0.04) {
-        inEye = true;
-        eyeColor = COLORS.rose;
-      } else if (heart < 0.55 && eyeDist < 0.22) {
-        inEyeMargin = true;
+      if (hitGlint) return { rC: 255, gC: 255, bC: 245, bright: 1.32, sz: 1.65, popZ: 0.034 };
+      if (hitEye) {
+        if (emo === 'love') return { rC: 255, gC: 96, bC: 148, bright: 1.18, sz: 1.48, popZ: 0.028 };
+        if (emo === 'laughing') return { rC: 255, gC: 215, bC: 112, bright: 1.18, sz: 1.50, popZ: 0.028 };
+        if (emo === 'excited') return { rC: 255, gC: 232, bC: 146, bright: 1.20, sz: 1.48, popZ: 0.028 };
+        if (emo === 'crying') return { rC: 138, gC: 212, bC: 255, bright: 1.15, sz: 1.46, popZ: 0.026 };
+        if (emo === 'sleepy') return { rC: 175, gC: 196, bC: 240, bright: 0.98, sz: 1.38, popZ: 0.022 };
+        return { rC: 185, gC: 228, bC: 255, bright: 1.10, sz: 1.42, popZ: 0.026 };
       }
-    } else if (emotion === 'excited') {
-      // Rounded downward-C (∩ ∩) eyes
-      const arcR = Math.hypot(dx, dy + 0.04);
-      if (dy > -0.05 && Math.abs(arcR - 0.115) < 0.034) {
-        inEye = true;
-        eyeColor = COLORS.white;
-      } else if (eyeDist < 0.19) {
-        inEyeMargin = true;
-      }
-    } else if (emotion === 'sleepy') {
-      // Drowsy u u eyes
-      const arcR = Math.hypot(dx, dy - 0.04);
-      if (dy < 0.045 && Math.abs(arcR - 0.105) < 0.032) {
-        inEye = true;
-        eyeColor = [196, 224, 255];
-      } else if (eyeDist < 0.18) {
-        inEyeMargin = true;
-      }
-    } else if (emotion === 'laughing') {
-      // Happy ^ ^ chevron eyes
-      const vLine = Math.abs(dy - (0.06 - Math.abs(dx) * 0.92));
-      if (Math.abs(dx) < 0.12 && vLine < 0.032) {
-        inEye = true;
-        eyeColor = COLORS.gold;
-      } else if (eyeDist < 0.185) {
-        inEyeMargin = true;
-      }
-    } else if (emotion === 'crying') {
-      // Drooping sad eyes angled downward toward outer edges
-      const slope = -0.55 * dx - 0.02;
-      if (Math.abs(dx) < 0.115 && Math.abs(dy - slope) < 0.03) {
-        inEye = true;
-        eyeColor = COLORS.ice;
-      } else if (eyeDist < 0.185) {
-        inEyeMargin = true;
-      }
-    } else if (emotion === 'surprised') {
-      // Crisp wide O eyes
-      if (Math.abs(eyeDist - 0.115) < 0.033) {
-        inEye = true;
-        eyeColor = COLORS.white;
-      } else if (eyeDist < 0.185) {
-        inEyeMargin = true;
-      }
-    } else {
-      // Kawaii sparkling eyes with periodic blink
-      const blinkCycle = t % 4.6;
-      const blinking = blinkCycle > 4.44;
-      if (blinking) {
-        if (Math.abs(dx) < 0.11 && Math.abs(dy) < 0.025) {
-          inEye = true;
-        } else if (eyeDist < 0.18) {
-          inEyeMargin = true;
+      if (hitNose) {
+        if (isDeer) {
+          const pulseN = 1.0 + Math.sin(time * 3.2) * 0.14;
+          return { rC: 255, gC: 72, bC: 88, bright: 1.18 * pulseN, sz: 1.50, popZ: 0.038 };
         }
-      } else if (eyeDist < 0.12) {
-        inEye = true;
-        // Upper-right specular sparkle dot inside each eye
-        const spDist = Math.hypot(dx - 0.042, dy - 0.045);
-        eyeSparkle = spDist < 0.042;
-        eyeColor = eyeSparkle ? COLORS.white : [168, 222, 255];
-      } else if (eyeDist < 0.185) {
-        inEyeMargin = true;
+        return { rC: 255, gC: 142, bC: 180, bright: 1.08, sz: 1.40, popZ: 0.028 };
       }
+      if (hitMouth) {
+        if (emo === 'love') return { rC: 255, gC: 128, bC: 170, bright: 1.12, sz: 1.42, popZ: 0.024 };
+        if (emo === 'laughing') return { rC: 255, gC: 205, bC: 108, bright: 1.15, sz: 1.44, popZ: 0.024 };
+        if (emo === 'excited') return { rC: 255, gC: 162, bC: 192, bright: 1.12, sz: 1.42, popZ: 0.024 };
+        if (emo === 'crying') return { rC: 126, gC: 196, bC: 255, bright: 1.08, sz: 1.40, popZ: 0.022 };
+        if (emo === 'surprised') return { rC: 238, gC: 248, bC: 255, bright: 1.12, sz: 1.40, popZ: 0.022 };
+        if (emo === 'sleepy') return { rC: 165, gC: 188, bC: 232, bright: 0.90, sz: 1.34, popZ: 0.018 };
+        if (isDeer) return { rC: 255, gC: 196, bC: 148, bright: 1.04, sz: 1.38, popZ: 0.022 };
+        return { rC: 255, gC: 168, bC: 198, bright: 1.06, sz: 1.40, popZ: 0.022 };
+      }
+      if (hitCheek) {
+        const strong = (emo === 'excited' || emo === 'laughing' || emo === 'love');
+        return { rC: 255, gC: 128, bC: 168, bright: strong ? 0.82 : 0.52, sz: strong ? 1.28 : 1.16, popZ: 0.014 };
+      }
+      if (hitWhisker) {
+        return { rC: 165, gC: 205, bC: 250, bright: 0.62, sz: 1.18, popZ: 0.014 };
+      }
+      if (inDarkMargin) {
+        return { rC: 18, gC: 28, bC: 50, bright: 0.032, sz: 0.78, popZ: -0.008 };
+      }
+      return null;
     }
 
-    if (inEye) {
-      return { color: eyeColor, bright: eyeSparkle ? 1.35 : 1.18 };
-    }
-    if (inEyeMargin) {
-      return { color: [40, 62, 96], bright: 0.032 };
-    }
-
-    // 2. Nose
-    if (character === 'reindeer') {
-      const noseDist = Math.hypot(x, y + 0.06);
-      if (noseDist < 0.115) {
-        const shine = Math.hypot(x - 0.032, y + 0.03) < 0.035;
-        const pulse = 1.05 + 0.25 * Math.sin(t * 4.2);
+    /* ── Spaced-Dot Emotion FX (160 dots peeled from hidden back pole) ── */
+    function evalBackFxDot(fxRank, emo, time, bounce) {
+      if (emo === 'crying') {
+        if (fxRank >= 44) return null;
+        const isR = fxRank % 2 === 0;
+        const lane = Math.floor(fxRank / 2);
+        const stream = ((lane / 22) + time * 0.44 + (isR ? 0.25 : 0)) % 1;
+        const colJitter = ((lane % 3) - 1) * 0.024;
         return {
-          color: shine ? COLORS.white : COLORS.rudolphRed,
-          bright: shine ? 1.45 : 1.25 * pulse,
+          x: (isR ? 0.165 : -0.165) + colJitter + Math.sin(stream * 8 + lane) * 0.008,
+          y: 0.05 + stream * 0.42,
+          z: 0.36,
+          rC: 115, gC: 208, bC: 255,
+          bright: Math.sin(stream * Math.PI) * 1.08,
+          sz: 1.48 * (1 - stream * 0.25)
         };
       }
-    } else {
-      // Cute Cat tiny pink dot nose
-      if (Math.abs(x) < 0.052 && Math.abs(y + 0.04) < 0.038) {
-        return { color: COLORS.pinkInner, bright: 1.15 };
+      if (emo === 'laughing') {
+        if (fxRank >= 48) return null;
+        const sp = (fxRank / 48 + time * 0.48) % 1;
+        const side = fxRank % 2 === 0 ? 1 : -1;
+        const ang = (side > 0 ? -0.25 : Math.PI + 0.25) + ((fxRank * 0.618) % 1 - 0.5) * 1.15;
+        const dist = 0.50 + sp * 0.22;
+        return {
+          x: Math.cos(ang) * dist,
+          y: Math.sin(ang) * dist - 0.12 - sp * 0.08,
+          z: 0.16,
+          rC: 255, gC: 215, bC: 112,
+          bright: Math.sin(sp * Math.PI) * 1.05,
+          sz: 1.42
+        };
       }
+      if (emo === 'excited') {
+        if (fxRank >= 28) return null;
+        const sp = (fxRank / 28 + time * 0.40) % 1;
+        const ang = -Math.PI * 0.5 + (((fxRank * 1.618) % 1) - 0.5) * 1.4;
+        const dist = 0.54 + sp * (0.14 + bounce * 0.12);
+        return {
+          x: Math.cos(ang) * dist,
+          y: Math.sin(ang) * dist - 0.08,
+          z: 0.12,
+          rC: 255, gC: 224, bC: 132,
+          bright: Math.sin(sp * Math.PI) * (0.55 + bounce * 0.55),
+          sz: 1.32 + bounce * 0.35
+        };
+      }
+      if (emo === 'sleepy') {
+        if (fxRank >= 54) return null;
+        const zGroup = Math.floor(fxRank / 18);
+        const zDot = fxRank % 18;
+        const drift = (time * 0.20 + zGroup * 0.33) % 1;
+        const zx0 = 0.46 + drift * 0.24;
+        const zy0 = -0.16 - drift * 0.34;
+        const zSize = 0.06 + drift * 0.055;
+        let lx = 0, ly = 0;
+        if (zDot < 6) { const s = zDot / 5; lx = (s - 0.5) * zSize; ly = -zSize * 0.5; }
+        else if (zDot < 12) { const s = (zDot - 6) / 5; lx = (0.5 - s) * zSize; ly = (s - 0.5) * zSize; }
+        else { const s = (zDot - 12) / 5; lx = (s - 0.5) * zSize; ly = zSize * 0.5; }
+        return {
+          x: zx0 + lx,
+          y: zy0 + ly,
+          z: 0.22,
+          rC: 175, gC: 204, bC: 255,
+          bright: Math.sin(drift * Math.PI) * 1.05,
+          sz: 1.36
+        };
+      }
+      if (emo === 'surprised') {
+        if (fxRank >= 18) return null;
+        const pop = Math.sin(time * 6.5) * 0.014;
+        if (fxRank < 14) {
+          const s = fxRank / 13;
+          return { x: 0.56, y: -0.34 + s * 0.20 + pop, z: 0.20, rC: 245, gC: 252, bC: 255, bright: 1.12, sz: 1.52 };
+        }
+        const a = ((fxRank - 14) / 4) * Math.PI * 2;
+        return { x: 0.56 + Math.cos(a) * 0.012, y: -0.08 + Math.sin(a) * 0.012 + pop, z: 0.20, rC: 112, gC: 245, bC: 215, bright: 1.15, sz: 1.52 };
+      }
+      return null;
     }
 
-    // 3. Mouth + negative-space margin
-    const my = y + 0.21;
-    let inMouth = false;
-    let inMouthMargin = false;
-    let mouthColor = COLORS.white;
-
-    if (emotion === 'surprised') {
-      const md = Math.hypot(x, my + 0.01);
-      if (md < 0.075 && md > 0.035) {
-        inMouth = true;
-      } else if (md < 0.13) {
-        inMouthMargin = true;
-      }
-    } else if (emotion === 'crying') {
-      const frownY = -0.055 * (1 - Math.min(1, (x * x) / 0.025)) + 0.04;
-      if (ax < 0.15 && Math.abs(my - frownY) < 0.028) {
-        inMouth = true;
-        mouthColor = COLORS.ice;
-      } else if (ax < 0.21 && Math.abs(my) < 0.095) {
-        inMouthMargin = true;
-      }
-    } else if (emotion === 'laughing') {
-      const smileArc = (x * x) / 0.028 - 0.045;
-      if (ax < 0.17 && my < 0.025 && my > smileArc - 0.03) {
-        inMouth = true;
-        mouthColor = COLORS.rose;
-      } else if (ax < 0.23 && Math.abs(my) < 0.11) {
-        inMouthMargin = true;
-      }
-    } else if (character === 'cat') {
-      // Signature :3 double-lobe cat mouth
-      const lobeX = ax - 0.078;
-      const lobeD = Math.hypot(lobeX, my - 0.025);
-      if (ax < 0.17 && my < 0.03 && Math.abs(lobeD - 0.076) < 0.026) {
-        inMouth = true;
-      } else if (ax < 0.22 && Math.abs(my) < 0.095) {
-        inMouthMargin = true;
-      }
-    } else {
-      // Sweet small smile for Reindeer
-      const smileY = (x * x) / 0.032 - 0.038;
-      if (ax < 0.145 && Math.abs(my - smileY) < 0.026) {
-        inMouth = true;
-      } else if (ax < 0.20 && Math.abs(my) < 0.09) {
-        inMouthMargin = true;
-      }
-    }
-
-    if (inMouth) return { color: mouthColor, bright: 1.12 };
-    if (inMouthMargin) return { color: [40, 62, 96], bright: 0.032 };
-
-    // 4. Rosy blush cheeks
-    const blushDist = Math.hypot((ax - 0.5) / 1.25, y + 0.1);
-    if (blushDist < 0.13) {
-      const boost = emotion === 'love' || emotion === 'excited' || emotion === 'laughing' ? 1.1 : 0.78;
-      return { color: COLORS.rose, bright: boost * (1 - blushDist / 0.15) };
-    }
-
-    return null;
-  }
-
-  function evaluateEmotionFx(fxIdx, emotion, t) {
-    const u = fxIdx / FX_COUNT;
-    if (emotion === 'crying') {
-      // Spaced falling blue dot teardrops below both eyes
-      const side = fxIdx % 2 === 0 ? 1 : -1;
-      const lane = Math.floor(fxIdx / 2) % 4;
-      const drop = Math.floor(fxIdx / 8);
-      const speed = 0.62 + lane * 0.08;
-      const phase = ((t * speed + drop * 0.09 + lane * 0.23) % 1);
+    function threeBodyPos(bodyId, time) {
+      const phase = time * 2.40 + bodyId * ((Math.PI * 2) / 3);
+      const s = Math.sin(phase);
+      const c = Math.cos(phase);
+      const denom = 1 + s * s * 0.65;
+      const lx = (0.86 * c) / denom;
+      const ly = (0.62 * s * c) / denom;
+      const lz = Math.sin(phase * 1.5 + bodyId) * 0.42;
+      const prec = time * 0.55;
+      const cp = Math.cos(prec), sp = Math.sin(prec);
       return {
-        active: true,
-        x: side * (0.28 + lane * 0.038 + Math.sin(t * 3 + drop) * 0.015),
-        y: 0.02 - phase * 1.18,
-        z: 0.72 + (lane - 1.5) * 0.04,
-        color: COLORS.ice,
-        bright: (1 - phase * 0.65) * 1.15,
+        x: lx * cp - lz * sp,
+        y: ly * 0.92 - 0.04,
+        z: lx * sp + lz * cp
       };
     }
 
-    if (emotion === 'laughing' || emotion === 'excited') {
-      // Popping golden sparkles around head
-      const burst = fxIdx % 16;
-      const sub = Math.floor(fxIdx / 16);
-      const angle = (burst / 16) * Math.PI * 2 + sub * 0.22;
-      const cycle = (t * 0.85 + burst * 0.17 + sub * 0.08) % 1;
-      const radius = 1.08 + cycle * 0.55;
-      const star = Math.sin(cycle * Math.PI);
-      return {
-        active: true,
-        x: Math.cos(angle) * radius,
-        y: Math.sin(angle) * radius * 0.88 + 0.12,
-        z: 0.25 + Math.sin(angle * 3 + t) * 0.25,
-        color: emotion === 'laughing' ? COLORS.gold : COLORS.mint,
-        bright: star * 1.35,
-      };
-    }
+    function shadeCharacterMatchedSphere(nx, ny, nz, bId, pulse) {
+      const frontSoft = Math.max(0, nz);
+      const softKey = Math.max(0, nx * -0.25 + ny * -0.30 + nz * 0.92);
+      const diffuse = Math.pow(frontSoft, 1.05) * (0.68 + pulse * 0.26) + Math.pow(softKey, 2.0) * (0.34 + pulse * 0.16);
+      const backGhost = (nz < 0) ? 0.11 : 0.075;
+      const te = backGhost + diffuse;
+      const tSz = 1.00 + frontSoft * 0.32 + pulse * frontSoft * 0.14;
 
-    if (emotion === 'sleepy') {
-      // 3 drifting spaced-dot 'Z' letters floating upward to the upper right
-      const letterIdx = fxIdx % 3;
-      const local = Math.floor(fxIdx / 3) / Math.floor(FX_COUNT / 3);
-      const cycle = (t * 0.28 + letterIdx * 0.33) % 1;
-      const scale = 0.14 + letterIdx * 0.055;
-      const ox = 0.68 + cycle * 0.42 + Math.sin(t * 1.4 + letterIdx) * 0.06;
-      const oy = 0.32 + cycle * 0.88;
-      let lx = 0;
-      let ly = 0;
-      if (local < 0.33) {
-        const s = local / 0.33;
-        lx = lerp(-1, 1, s);
-        ly = 1;
-      } else if (local < 0.67) {
-        const s = (local - 0.33) / 0.34;
-        lx = lerp(1, -1, s);
-        ly = lerp(1, -1, s);
+      let tr, tg, tb;
+      if (bId === 0) {
+        tr = 122 + pulse * 28;
+        tg = 188 + pulse * 26;
+        tb = 250 + pulse * 5;
+      } else if (bId === 1) {
+        tr = 114 + pulse * 26;
+        tg = 216 + pulse * 24;
+        tb = 246 + pulse * 9;
       } else {
-        const s = (local - 0.67) / 0.33;
-        lx = lerp(-1, 1, s);
-        ly = -1;
+        tr = 152 + pulse * 28;
+        tg = 178 + pulse * 26;
+        tb = 252 + pulse * 3;
       }
-      return {
-        active: true,
-        x: ox + lx * scale,
-        y: oy + ly * scale,
-        z: 0.45,
-        color: COLORS.ice,
-        bright: Math.sin(cycle * Math.PI) * 1.15,
-      };
+      return { tr, tg, tb, te, tSz };
     }
 
-    if (emotion === 'surprised') {
-      // Crisp spaced-dot '!' floating beside head
-      const ox = 1.06;
-      const oy = 0.42 + Math.sin(t * 6) * 0.04;
-      const isDot = u > 0.78;
-      let lx = 0;
-      let ly = 0;
-      if (isDot) {
-        const a = ((u - 0.78) / 0.22) * Math.PI * 2;
-        const r = 0.055 * Math.sqrt((fxIdx % 7) / 6);
-        lx = Math.cos(a) * r;
-        ly = -0.34 + Math.sin(a) * r;
-      } else {
-        const s = u / 0.78;
-        const col = (fxIdx % 3) - 1;
-        lx = col * 0.028 * (0.65 + s * 0.55);
-        ly = lerp(-0.18, 0.38, s);
-      }
-      return {
-        active: true,
-        x: ox + lx,
-        y: oy + ly,
-        z: 0.5,
-        color: COLORS.gold,
-        bright: 1.25,
-      };
-    }
+    function render(nowMs) {
+      const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
+      lastFrameMs = nowMs;
 
-    return { active: false, x: 0, y: 0, z: -1, color: [0, 0, 0], bright: 0 };
-  }
-
-  class DotPortfolioEngine {
-    constructor(canvas) {
-      this.canvas = canvas;
-      this.ctx = canvas.getContext('2d', { alpha: false });
-      this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      // Randomly pick Cute Cat or Reindeer on each page load
-      this.character = Math.random() < 0.5 ? 'cat' : 'reindeer';
-      this.charGeo = buildCharacterGeometry(this.character);
-      this.thinkSphere = buildEqualAreaSphere(THINK_SPHERE_DOTS, 30);
-
-      // Particle state buffers (conserved 6,600 dots)
-      this.px = new Float32Array(TOTAL);
-      this.py = new Float32Array(TOTAL);
-      this.pz = new Float32Array(TOTAL);
-      this.tx = new Float32Array(TOTAL);
-      this.ty = new Float32Array(TOTAL);
-      this.tz = new Float32Array(TOTAL);
-      this.cr = new Float32Array(TOTAL);
-      this.cg = new Float32Array(TOTAL);
-      this.cb = new Float32Array(TOTAL);
-      this.ca = new Float32Array(TOTAL);
-      this.tr = new Float32Array(TOTAL);
-      this.tg = new Float32Array(TOTAL);
-      this.tb = new Float32Array(TOTAL);
-      this.ta = new Float32Array(TOTAL);
-
-      // Interactive state machine
-      this.mode = 'character'; // 'character' | 'wave' | 'thinking'
-      this.emotion = 'neutral';
-      this.isChatting = false;
-      this.isTyping = false;
-      this.typingProgress = 0; // -1..1 horizontal gaze
-      this.keystrokeBounce = 0;
-
-      // Idle auto-cycle timers (7.5s Character -> 6.0s Flying Wave)
-      this.idleCycleStart = performance.now();
-      this.idlePaused = false;
-
-      // Blend parameters (DESIGN.md §2.2)
-      this.charBlend = 1;
-      this.thinkBlend = 0;
-      this.morphEnergy = 0;
-
-      // 5 Thinking animations in rotation starting from a random offset per page load
-      this.thinkIndex = Math.floor(Math.random() * 5);
-      this.thinkStartedAt = 0;
-
-      // Interactive Beacon & Lake ripples
-      this.beaconOrigin = { x: 0, z: 0 };
-      this.ripples = [
-        { x: -0.35, z: 0.15, born: -1.4 },
-        { x: 0.42, z: -0.1, born: -3.2 },
-      ];
-      this.lastAutoDrop = 0;
-
-      // Cursor sway
-      this.pointerX = 0;
-      this.pointerY = 0;
-      this.smoothPtrX = 0;
-      this.smoothPtrY = 0;
-
-      this.width = 0;
-      this.height = 0;
-      this.dpr = 1;
-      this.rafId = null;
-
-      this.initParticles();
-      this.bindEvents();
-      this.resize();
-
-      if (this.reducedMotion) {
-        this.renderFrame(performance.now(), true);
-      } else {
-        this.start();
-      }
-    }
-
-    initParticles() {
-      for (let i = 0; i < TOTAL; i++) {
-        this.px[i] = this.charGeo.base[i * 3] * 0.42;
-        this.py[i] = this.charGeo.base[i * 3 + 1] * 0.42 + 0.22;
-        this.pz[i] = this.charGeo.base[i * 3 + 2] * 0.42;
-        this.cr[i] = 120;
-        this.cg[i] = 190;
-        this.cb[i] = 248;
-        this.ca[i] = 0.85;
-      }
-    }
-
-    bindEvents() {
-      window.addEventListener('resize', () => this.resize(), { passive: true });
-      window.addEventListener(
-        'pointermove',
-        (e) => {
-          if (!this.width || !this.height) return;
-          this.pointerX = (e.clientX / this.width) * 2 - 1;
-          this.pointerY = (e.clientY / this.height) * 2 - 1;
-        },
-        { passive: true },
-      );
-
-      // Interactive clicks for Beacon Surface (#2) and Lake Surface (#4)
-      window.addEventListener('pointerdown', (e) => {
-        if (this.mode !== 'thinking') return;
-        const target = e.target;
-        if (target && target.closest && target.closest('form, button, a, .thread')) return;
-        const nx = (e.clientX / Math.max(1, this.width)) * 2 - 1;
-        const ny = (e.clientY / Math.max(1, this.height)) * 2 - 1;
-        if (this.thinkIndex === 2) {
-          this.beaconOrigin.x = clamp(nx * 1.4, -1.5, 1.5);
-          this.beaconOrigin.z = clamp(ny * 1.2, -1.2, 1.2);
-        } else if (this.thinkIndex === 4) {
-          this.ripples.push({
-            x: clamp(nx * 1.4, -1.5, 1.5),
-            z: clamp(ny * 1.1, -1.1, 1.1),
-            born: performance.now() * 0.001,
-          });
-          if (this.ripples.length > 8) this.ripples.shift();
-        }
-      });
-    }
-
-    resize() {
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.width = window.innerWidth;
-      this.height = window.innerHeight;
-      this.canvas.width = Math.round(this.width * this.dpr);
-      this.canvas.height = Math.round(this.height * this.dpr);
-      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      if (this.reducedMotion) {
-        this.renderFrame(performance.now(), true);
-      }
-    }
-
-    // Public control hooks for chat-client.js
-    getCharacter() {
-      return this.character;
-    }
-
-    setChatting(active) {
-      this.isChatting = Boolean(active);
-      this.idlePaused = this.isChatting || this.isTyping;
-      if (this.isChatting && this.mode === 'wave') {
-        this.mode = 'character';
-        this.morphEnergy = 1;
-      }
-      if (!this.isChatting && !this.isTyping && this.mode !== 'thinking') {
-        this.idleCycleStart = performance.now();
-        this.mode = 'character';
-      }
-      if (this.reducedMotion) this.renderFrame(performance.now(), true);
-    }
-
-    setTypingState({ typing, progress = 0, emotion = 'neutral', keystroke = false }) {
-      this.isTyping = Boolean(typing);
-      this.typingProgress = clamp(progress, -1, 1);
-      if (this.mode !== 'thinking') {
-        this.emotion = emotion;
-      }
-      if (this.isTyping) {
-        this.idlePaused = true;
-        if (this.mode === 'wave') {
-          this.mode = 'character';
-          this.morphEnergy = 1;
-        }
-        if (keystroke) {
-          this.keystrokeBounce = Math.min(1, this.keystrokeBounce + 0.55);
-        }
-      } else if (!this.isChatting && this.mode !== 'thinking') {
-        this.idlePaused = false;
-        this.idleCycleStart = performance.now();
-      }
-      if (this.reducedMotion) this.renderFrame(performance.now(), true);
-    }
-
-    startThinking() {
-      // Advance rotation across all 5 thinking animations (no back-to-back repeats)
-      this.thinkIndex = (this.thinkIndex + 1) % 5;
-      this.mode = 'thinking';
-      this.thinkStartedAt = performance.now() * 0.001;
-      this.morphEnergy = 1;
-      document.body.classList.add('is-thinking');
-      if (this.reducedMotion) this.renderFrame(performance.now(), true);
-      return this.thinkIndex;
-    }
-
-    stopThinking(emotion = 'neutral') {
-      this.mode = 'character';
-      this.emotion = emotion || 'neutral';
-      this.morphEnergy = 1;
-      document.body.classList.remove('is-thinking');
-      if (this.reducedMotion) this.renderFrame(performance.now(), true);
-    }
-
-    resetToIdle() {
-      this.isChatting = false;
-      this.isTyping = false;
-      this.idlePaused = false;
-      this.emotion = 'neutral';
-      this.mode = 'character';
-      this.idleCycleStart = performance.now();
-      this.morphEnergy = 1;
-      document.body.classList.remove('is-thinking');
-      if (this.reducedMotion) this.renderFrame(performance.now(), true);
-    }
-
-    updateIdleCycle(nowMs) {
-      if (this.idlePaused || this.isChatting || this.mode === 'thinking') return;
-      const elapsed = nowMs - this.idleCycleStart;
-      if (this.mode === 'character' && elapsed >= 7500) {
-        this.mode = 'wave';
-        this.idleCycleStart = nowMs;
-        this.morphEnergy = 1;
-      } else if (this.mode === 'wave' && elapsed >= 6000) {
-        this.mode = 'character';
-        this.idleCycleStart = nowMs;
-        this.morphEnergy = 1;
-      }
-    }
-
-    computeTargets(t) {
-      if (this.mode === 'thinking') {
-        this.computeThinkingTargets(t);
-      } else if (this.mode === 'wave') {
-        this.computeFlyingWaveTargets(t);
-      } else {
-        this.computeCharacterTargets(t);
-      }
-    }
-
-    computeFlyingWaveTargets(t) {
-      for (let r = 0; r < ROWS; r++) {
-        const v = r / (ROWS - 1);
-        for (let c = 0; c < COLS; c++) {
-          const i = r * COLS + c;
-          const u = c / (COLS - 1);
-          const x = (u - 0.5) * 3.1;
-          const zBase = (v - 0.5) * 1.9;
-          const wave1 = Math.sin(x * 2.4 + t * 1.15) * 0.22;
-          const wave2 = Math.cos(zBase * 3.1 - t * 0.9 + x * 0.8) * 0.16;
-          const y = wave1 + wave2 + 0.08;
-          const z = zBase * 0.85;
-
-          this.tx[i] = x;
-          this.ty[i] = y;
-          this.tz[i] = z;
-
-          const crest = clamp((wave1 + wave2 + 0.38) / 0.76, 0, 1);
-          const col = twilightColor(u * 0.7 + crest * 0.3, crest);
-          this.tr[i] = col[0];
-          this.tg[i] = col[1];
-          this.tb[i] = col[2];
-          this.ta[i] = 0.24 + crest * 0.62;
+      const canAutoCycle = !isThinkingState && !isTypingLocked && !isChatting;
+      if (canAutoCycle && !reduceMotion) {
+        cycleElapsed += dtSec;
+        const limit = autoShowsChar ? CHAR_CYCLE_SEC : WAVE_CYCLE_SEC;
+        if (cycleElapsed >= limit) {
+          cycleElapsed = 0;
+          autoShowsChar = !autoShowsChar;
+          onStateChange(getSnapshot());
         }
       }
-    }
 
-    computeCharacterTargets(t) {
-      const scale = this.isChatting ? 0.24 : 0.42;
-      const centerY = this.isChatting ? 0.64 : 0.26;
-      const bounce = this.keystrokeBounce * 0.045 + Math.sin(t * 2.1) * 0.015;
+      const thinkingNow = isThinkingState;
+      const showingChar = shouldShowCharacter();
 
-      // Head pitch/yaw/roll: tilts downward toward input when typing
-      const yaw = this.isTyping
-        ? this.typingProgress * 0.28
-        : this.smoothPtrX * 0.24 + Math.sin(t * 0.85) * 0.08;
-      const pitch = this.isTyping
-        ? 0.24 + this.keystrokeBounce * 0.06
-        : -this.smoothPtrY * 0.14 + Math.cos(t * 0.7) * 0.04;
-      const roll = this.isTyping ? this.typingProgress * -0.06 : Math.sin(t * 0.65) * 0.04;
+      const targetThink = thinkingNow ? 1 : 0;
+      const targetChar = showingChar ? 1 : 0;
 
-      const cy = Math.cos(yaw);
-      const sy = Math.sin(yaw);
-      const cp = Math.cos(pitch);
-      const sp = Math.sin(pitch);
-      const cr = Math.cos(roll);
-      const sr = Math.sin(roll);
+      thinkBlend += (targetThink - thinkBlend) * 0.28;
+      charBlend += (targetChar - charBlend) * 0.28;
+      smoothMX += (mouseX - smoothMX) * 0.06;
+      smoothMY += (mouseY - smoothMY) * 0.06;
+      keyBounce *= 0.88;
 
-      const { base, meta, fxStart } = this.charGeo;
-      const isReindeer = this.character === 'reindeer';
+      const dt = reduceMotion ? 0 : 0.012;
+      t += dt;
 
-      for (let i = 0; i < TOTAL; i++) {
-        const kind = meta[i];
+      const blinkPeriod = (activeEmo === 'excited') ? 3.2 : 4.6;
+      const blinkCycle = t % blinkPeriod;
+      const blinkAmt = (blinkCycle > blinkPeriod - 0.17)
+        ? Math.sin(((blinkCycle - (blinkPeriod - 0.17)) / 0.17) * Math.PI)
+        : 0;
 
-        // Conserved back-pole emotion FX dots
-        if (kind === 4) {
-          const fx = evaluateEmotionFx(i - fxStart, this.emotion, t);
-          if (fx.active) {
-            this.tx[i] = fx.x * scale;
-            this.ty[i] = fx.y * scale + centerY + bounce;
-            this.tz[i] = fx.z * scale;
-            this.tr[i] = fx.color[0];
-            this.tg[i] = fx.color[1];
-            this.tb[i] = fx.color[2];
-            this.ta[i] = clamp(fx.bright * 0.9, 0, 1);
-            continue;
-          }
-        }
+      let tgtYaw = smoothMX * 0.34;
+      let tgtPitch = -smoothMY * 0.24;
+      let tgtRoll = Math.sin(t * 1.0) * 0.03;
 
-        const bx = base[i * 3];
-        const by = base[i * 3 + 1];
-        const bz = base[i * 3 + 2];
-
-        // Rotate in 3D (roll -> pitch -> yaw) so antlers & ears move cohesively in 3D
-        const rx0 = bx * cr - by * sr;
-        const ry0 = bx * sr + by * cr;
-        const rz0 = bz;
-
-        const ry1 = ry0 * cp - rz0 * sp;
-        const rz1 = ry0 * sp + rz0 * cp;
-        const rx1 = rx0;
-
-        const rx = rx1 * cy + rz1 * sy;
-        const ry = ry1;
-        const rz = -rx1 * sy + rz1 * cy;
-
-        this.tx[i] = rx * scale;
-        this.ty[i] = ry * scale + centerY + bounce;
-        this.tz[i] = rz * scale;
-
-        // Soft front-lit volumetric diffuse shading (frontSoft^1.10) — zero outline/halo
-        const frontSoft = Math.pow(clamp(rz * 0.55 + 0.45, 0, 1), 1.1);
-        let rCol, gCol, bCol, alpha;
-
-        if (kind === 2) {
-          // Warm champagne-gold antlers
-          rCol = COLORS.antlerGold[0];
-          gCol = COLORS.antlerGold[1];
-          bCol = COLORS.antlerGold[2];
-          alpha = 0.25 + frontSoft * 0.72;
-        } else if (kind === 1) {
-          // Soft rose-pink inner ear dots
-          rCol = COLORS.pinkInner[0];
-          gCol = COLORS.pinkInner[1];
-          bCol = COLORS.pinkInner[2];
-          alpha = 0.22 + frontSoft * 0.72;
-        } else if (kind === 3) {
-          // Delicate outer dot whiskers
-          rCol = 188;
-          gCol = 222;
-          bCol = 255;
-          alpha = 0.18 + frontSoft * 0.55;
-        } else {
-          const face = evaluateFaceFeature(bx, by, bz, this.character, this.emotion, t);
-          if (face) {
-            rCol = face.color[0];
-            gCol = face.color[1];
-            bCol = face.color[2];
-            alpha = face.bright <= 0.05 ? face.bright : clamp(frontSoft * face.bright, 0.12, 1);
-          } else {
-            const tw = twilightColor(bx * 0.45 + 0.5, by * 0.45 + 0.5);
-            if (isReindeer) {
-              // Subtle warm cocoa-tinted coat blended with twilight dot lighting
-              rCol = lerp(tw[0], COLORS.cocoaTint[0], 0.42);
-              gCol = lerp(tw[1], COLORS.cocoaTint[1], 0.36);
-              bCol = lerp(tw[2], COLORS.cocoaTint[2], 0.32);
-            } else {
-              rCol = tw[0];
-              gCol = tw[1];
-              bCol = tw[2];
-            }
-            alpha = frontSoft * 0.84;
-          }
-        }
-
-        if (kind === 4) {
-          // Hidden at back pole until an emotion needs external FX particles
-          alpha *= 0.18;
-        }
-
-        this.tr[i] = rCol;
-        this.tg[i] = gCol;
-        this.tb[i] = bCol;
-        this.ta[i] = alpha;
-      }
-    }
-
-    computeThinkingTargets(t) {
-      const idx = this.thinkIndex;
-      const centerY = this.isChatting ? 0.56 : 0.24;
-      const scale = this.isChatting ? 0.62 : 1.0;
-
-      if (idx === 0 || idx === 1) {
-        // #1 Gemini 3 Dots OR #2 3-Body Spheres over shared 78x50 spacetime gravity-well grid
-        const bodies = [];
-        for (let b = 0; b < 3; b++) {
-          if (idx === 0) {
-            // Rapid tilted 3D circular orbit with sequential light pulses
-            const a = t * 2.9 + (b * Math.PI * 2) / 3;
-            const orbitR = 0.56 * scale;
-            const ox = Math.cos(a) * orbitR;
-            const oz = Math.sin(a) * orbitR;
-            const oy = Math.sin(a) * 0.19 * scale + centerY;
-            const pulse = 0.65 + 0.35 * Math.sin(t * 5.2 - b * 2.1);
-            bodies.push({ x: ox, y: oy, z: oz, pulse });
-          } else {
-            // 3D figure-8 gravitational choreography
-            const a = t * 2.35 + (b * Math.PI * 2) / 3;
-            const ox = Math.sin(a) * 0.64 * scale;
-            const oz = Math.sin(a * 2) * 0.34 * scale;
-            const oy = Math.cos(a) * 0.2 * scale + centerY;
-            const distCenter = Math.hypot(ox, oz);
-            const pulse = 0.72 + 0.45 * Math.exp(-distCenter * distCenter * 8);
-            bodies.push({ x: ox, y: oy, z: oz, pulse });
-          }
-        }
-
-        // First 2,700 dots -> 3 spheres (900 dots each, r = 0.150)
-        const rSphere = 0.15 * scale;
-        let pIdx = 0;
-        for (let b = 0; b < 3; b++) {
-          const body = bodies[b];
-          for (let j = 0; j < THINK_SPHERE_DOTS; j++, pIdx++) {
-            const sp = this.thinkSphere[j];
-            this.tx[pIdx] = body.x + sp.x * rSphere;
-            this.ty[pIdx] = body.y + sp.y * rSphere;
-            this.tz[pIdx] = body.z + sp.z * rSphere;
-            const front = Math.pow(clamp(sp.z * 0.5 + 0.5, 0, 1), 1.1);
-            const tw = twilightColor(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5);
-            this.tr[pIdx] = lerp(tw[0], 235, body.pulse * 0.35);
-            this.tg[pIdx] = lerp(tw[1], 246, body.pulse * 0.35);
-            this.tb[pIdx] = 255;
-            this.ta[pIdx] = clamp((0.28 + front * 0.68) * body.pulse, 0.12, 1);
-          }
-        }
-
-        // Remaining 3,900 dots -> shared 78x50 bending spacetime gravity-well grid
-        const gridY = centerY - 0.38 * scale;
-        for (let r = 0; r < THINK_GRID_ROWS; r++) {
-          const v = r / (THINK_GRID_ROWS - 1);
-          for (let c = 0; c < THINK_GRID_COLS; c++, pIdx++) {
-            const u = c / (THINK_GRID_COLS - 1);
-            const gx = (u - 0.5) * 2.5 * scale;
-            const gz = (v - 0.5) * 1.75 * scale;
-            let dip = 0;
-            let glow = 0;
-            for (let b = 0; b < 3; b++) {
-              const d2 = Math.pow(gx - bodies[b].x, 2) + Math.pow(gz - bodies[b].z, 2);
-              const well = Math.exp(-d2 / (0.11 * scale * scale));
-              dip += well * 0.26 * scale;
-              glow += well * bodies[b].pulse;
-            }
-            this.tx[pIdx] = gx;
-            this.ty[pIdx] = gridY - dip;
-            this.tz[pIdx] = gz;
-            const tw = twilightColor(u, clamp(glow, 0, 1));
-            this.tr[pIdx] = tw[0];
-            this.tg[pIdx] = tw[1];
-            this.tb[pIdx] = tw[2];
-            this.ta[pIdx] = clamp(0.18 + glow * 0.55, 0.12, 0.92);
-          }
-        }
-        return;
+      if (isTypingLocked && (activeEmo === 'excited' || activeEmo === 'sleepy')) {
+        tgtPitch = (activeEmo === 'excited') ? (-0.34 - keyBounce * 0.06) : -0.26;
+        tgtYaw = (typingProgress - 0.5) * 0.40 + smoothMX * 0.08;
+        tgtRoll = (activeEmo === 'excited') ? Math.sin(t * 3.4) * 0.05 : Math.sin(t * 0.9) * 0.04;
+      } else if (activeEmo === 'excited') {
+        tgtPitch = -0.32;
+        tgtRoll = Math.sin(t * 3.0) * 0.05;
+      } else if (activeEmo === 'laughing') {
+        tgtPitch = 0.06 + Math.sin(t * 9.5) * 0.05;
+        tgtRoll = Math.sin(t * 5.0) * 0.085;
+      } else if (activeEmo === 'crying') {
+        tgtPitch = -0.16;
+        tgtRoll = Math.sin(t * 7.5) * 0.035;
+      } else if (activeEmo === 'love') {
+        tgtRoll = Math.sin(t * 2.2) * 0.095;
+      } else if (activeEmo === 'sleepy') {
+        tgtPitch = -0.20 + Math.sin(t * 0.9) * 0.05;
       }
 
-      if (idx === 2) {
-        // #3 Beacon Surface — full 6,600-dot tilted 3D plane radiating expanding concentric waves
-        const ox = this.beaconOrigin.x * scale;
-        const oz = this.beaconOrigin.z * scale;
-        for (let r = 0; r < ROWS; r++) {
-          const v = r / (ROWS - 1);
-          for (let c = 0; c < COLS; c++) {
-            const i = r * COLS + c;
-            const u = c / (COLS - 1);
-            const x = (u - 0.5) * 2.85 * scale;
-            const z = (v - 0.5) * 1.95 * scale;
-            const d = Math.hypot(x - ox, z - oz);
-            const wave = Math.sin(d * 10.5 - t * 4.4) * Math.exp(-d * 0.65);
-            const coreGlow = Math.exp(-d * d * 18);
-            const y = centerY - 0.14 * scale + wave * 0.16 * scale - z * 0.28;
+      headYaw += (tgtYaw - headYaw) * 0.095;
+      headPitch += (tgtPitch - headPitch) * 0.095;
+      headRoll += (tgtRoll - headRoll) * 0.095;
 
-            this.tx[i] = x;
-            this.ty[i] = y;
-            this.tz[i] = z;
+      const hyC = Math.cos(headYaw), hyS = Math.sin(headYaw);
+      const hpC = Math.cos(headPitch), hpS = Math.sin(headPitch);
+      const hrC = Math.cos(headRoll), hrS = Math.sin(headRoll);
 
-            const crest = clamp(wave * 0.5 + 0.5 + coreGlow, 0, 1);
-            const tw = twilightColor(u * 0.4 + crest * 0.6, crest);
-            this.tr[i] = lerp(tw[0], 245, coreGlow * 0.75);
-            this.tg[i] = lerp(tw[1], 250, coreGlow * 0.75);
-            this.tb[i] = 255;
-            this.ta[i] = clamp(0.16 + crest * 0.68 + coreGlow * 0.3, 0.1, 1);
-          }
-        }
-        return;
+      const styleScaleMul = (charStyle === 'reindeer') ? 0.88 : 1.0;
+      const charScale = (isChatting ? 0.24 : 0.42) * styleScaleMul;
+      const charCenterY = isChatting ? -0.58 : (charStyle === 'reindeer' ? -0.10 : -0.17);
+      let charBobY = Math.sin(t * 1.9) * 0.020;
+      let sxMul = 1.02, syMul = 0.98, szMul = 0.96;
+
+      if (activeEmo === 'excited') {
+        const eager = Math.sin(t * 5.6);
+        charBobY = 0.035 - Math.abs(eager) * 0.022 - keyBounce * 0.042;
+        sxMul = 1.05 + keyBounce * 0.045;
+        syMul = 0.97 - keyBounce * 0.035;
+      } else if (activeEmo === 'laughing') {
+        const b = Math.sin(t * 10.0);
+        charBobY = -Math.abs(b) * 0.050;
+        sxMul = 1.05 + b * 0.05;
+        syMul = 0.96 - b * 0.05;
+      } else if (activeEmo === 'crying') {
+        charBobY = 0.035 + Math.sin(t * 9.5) * 0.010;
+        sxMul = 0.98; syMul = 1.02;
+      } else if (activeEmo === 'surprised') {
+        charBobY = -0.045;
+        sxMul = 1.07; syMul = 1.07;
+      } else if (activeEmo === 'sleepy') {
+        charBobY = 0.035 + Math.sin(t * 1.0) * 0.024;
+        sxMul = 1.05; syMul = 0.94;
       }
-
-      if (idx === 3) {
-        // #4 3D Frequency Waves — 22 layered parallel harmonic ribbons stacked in depth
-        for (let rib = 0; rib < WAVE_RIBBONS; rib++) {
-          const depthFrac = rib / (WAVE_RIBBONS - 1);
-          const z = (depthFrac - 0.5) * 1.85 * scale;
-          const freq = 2.6 + (rib % 5) * 0.55;
-          const phase = t * (2.4 + (rib % 4) * 0.35) + rib * 0.42;
-          for (let k = 0; k < WAVE_PER_RIBBON; k++) {
-            const i = rib * WAVE_PER_RIBBON + k;
-            const u = k / (WAVE_PER_RIBBON - 1);
-            const x = (u - 0.5) * 2.9 * scale;
-            const env = Math.sin(u * Math.PI);
-            const yWave =
-              (Math.sin(x * freq + phase) * 0.16 + Math.cos(x * freq * 1.9 - phase * 0.7) * 0.08) *
-              env *
-              scale;
-            this.tx[i] = x;
-            this.ty[i] = centerY + yWave + (depthFrac - 0.5) * 0.36 * scale;
-            this.tz[i] = z;
-
-            const crest = clamp(yWave / (0.22 * scale) * 0.5 + 0.5, 0, 1);
-            const tw = twilightColor(depthFrac, crest);
-            this.tr[i] = lerp(tw[0], 228, crest * 0.35);
-            this.tg[i] = lerp(tw[1], 242, crest * 0.35);
-            this.tb[i] = 255;
-            this.ta[i] = clamp((0.22 + crest * 0.68) * (0.45 + 0.55 * (1 - depthFrac * 0.4)), 0.12, 0.98);
-          }
-        }
-        return;
-      }
-
-      // #5 Lake Surface — low-angle shoreline perspective with swells, moonlit shimmer, ripples + splashes
-      if (t - this.lastAutoDrop > 1.75) {
-        this.lastAutoDrop = t;
-        this.ripples.push({
-          x: (Math.random() - 0.5) * 1.8,
-          z: (Math.random() - 0.5) * 1.1,
-          born: t,
-        });
-        if (this.ripples.length > 8) this.ripples.shift();
-      }
-
-      for (let r = 0; r < ROWS; r++) {
-        // Foreshortened shoreline depth distribution (dense near horizon)
-        const v = r / (ROWS - 1);
-        const depthBias = Math.pow(v, 1.35);
-        for (let c = 0; c < COLS; c++) {
-          const i = r * COLS + c;
-          const u = c / (COLS - 1);
-          const x = (u - 0.5) * (2.6 + depthBias * 1.2) * scale;
-          const z = lerp(-1.15, 0.95, depthBias) * scale;
-
-          // Subtle swells
-          let yOff = Math.sin(x * 1.8 + t * 1.1 + z * 2.2) * 0.028 * scale;
-          let rippleGlow = 0;
-
-          for (let k = 0; k < this.ripples.length; k++) {
-            const rp = this.ripples[k];
-            const age = t - rp.born;
-            if (age < 0 || age > 4.2) continue;
-            const d = Math.hypot(x - rp.x * scale, z - rp.z * scale);
-            const front = age * 0.52 * scale;
-            const ring = Math.exp(-Math.pow((d - front) / (0.065 * scale), 2));
-            const decay = Math.exp(-age * 0.85);
-            const splash =
-              age < 0.35 && d < 0.055 * scale ? Math.sin((age / 0.35) * Math.PI) * 0.14 * scale : 0;
-            yOff += (ring * Math.cos((d - front) * 26) * 0.055 * scale + splash) * decay;
-            rippleGlow += (ring + splash * 5) * decay;
-          }
-
-          // Moonlit shimmer path down center
-          const moonPath = Math.exp(-Math.pow(x / (0.34 * scale), 2)) * (0.45 + 0.55 * Math.sin(z * 14 - t * 2.2) * 0.5 + 0.5);
-          const horizonY = centerY - 0.18 * scale;
-
-          this.tx[i] = x;
-          this.ty[i] = horizonY - depthBias * 0.44 * scale + yOff;
-          this.tz[i] = z;
-
-          const shimmer = clamp(moonPath * 0.55 + rippleGlow * 0.9, 0, 1);
-          const tw = twilightColor(0.35 + shimmer * 0.65, 0.4 + shimmer * 0.6);
-          this.tr[i] = lerp(tw[0], 246, shimmer * 0.65);
-          this.tg[i] = lerp(tw[1], 250, shimmer * 0.65);
-          this.tb[i] = 255;
-          this.ta[i] = clamp(0.14 + (1 - depthBias * 0.35) * 0.32 + shimmer * 0.55, 0.08, 0.98);
-        }
-      }
-    }
-
-    renderFrame(nowMs, snapImmediately = false) {
-      const t = nowMs * 0.001;
-      this.updateIdleCycle(nowMs);
-
-      // Ease camera pointer sway & keystroke bounce
-      this.smoothPtrX = lerp(this.smoothPtrX, this.pointerX, 0.1);
-      this.smoothPtrY = lerp(this.smoothPtrY, this.pointerY, 0.1);
-      this.keystrokeBounce *= 0.84;
-
-      // State blend rates (DESIGN.md §2.2: 0.28 per frame)
-      const targetThink = this.mode === 'thinking' ? 1 : 0;
-      const targetChar = this.mode === 'character' ? 1 : 0;
-      this.thinkBlend = lerp(this.thinkBlend, targetThink, 0.28);
-      this.charBlend = lerp(this.charBlend, targetChar, 0.28);
-      this.morphEnergy *= 0.84;
-
-      // Per-particle interpolation (0.42 morph -> 0.65 mid-settle -> 0.88 settled)
-      const lerpRate = snapImmediately
-        ? 1
-        : this.morphEnergy > 0.35
-          ? 0.42
-          : this.morphEnergy > 0.08
-            ? 0.65
-            : 0.88;
-
-      this.computeTargets(t);
-
-      const ctx = this.ctx;
-      const w = this.width;
-      const h = this.height;
-      const unit = Math.min(w, h) * 0.46;
-      const cx = w * 0.5;
-      const cy = h * 0.5;
 
       ctx.fillStyle = '#030407';
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, W, H);
 
-      const camX = this.smoothPtrX * 0.08;
-      const camY = -this.smoothPtrY * 0.06;
+      const cx = W * 0.5, cy = H * 0.5;
+      const camRotY = smoothMX * 0.11 * (1 - charBlend * 0.78);
+      const camRotX = smoothMY * 0.07 * (1 - charBlend * 0.78);
+      const cosY = Math.cos(camRotY), sinY = Math.sin(camRotY);
+      const cosX = Math.cos(camRotX), sinX = Math.sin(camRotX);
+
+      let sphereCenters = null, spherePulses = null;
+      if (thinkMode === 'gemini3') {
+        const breatheR = 0.44 + Math.sin(t * 4.8) * 0.085;
+        sphereCenters = [0, 1, 2].map((bId) => {
+          const ang = t * 4.6 + Math.sin(t * 4.6) * 0.24 + bId * ((Math.PI * 2) / 3);
+          return {
+            x: Math.cos(ang) * breatheR,
+            y: Math.sin(ang) * breatheR * 0.34 - 0.10,
+            z: Math.sin(ang) * breatheR * 0.86
+          };
+        });
+        spherePulses = [0, 1, 2].map((bId) =>
+          Math.pow(0.5 + 0.5 * Math.sin(t * 7.2 - bId * ((Math.PI * 2) / 3)), 2)
+        );
+      } else if (thinkMode === 'threebody') {
+        sphereCenters = [threeBodyPos(0, t), threeBodyPos(1, t), threeBodyPos(2, t)];
+        spherePulses = sphereCenters.map((c) =>
+          0.28 + Math.exp(-(c.x * c.x + c.y * c.y) * 2.4) * 0.65
+        );
+      }
+
+      let lakeDrops = null;
+      if (thinkMode === 'lake' && thinkBlend > 0.003) {
+        lakeDrops = ambientDribbles.map((d, k) => {
+          const raw = t * d.speed + d.offset;
+          const cycle = Math.floor(raw);
+          const life = raw - cycle;
+          const du = d.baseU + Math.sin(cycle * 2.3 + k * 1.7) * 0.22;
+          const dv = d.baseV + Math.cos(cycle * 1.9 + k * 2.1) * 0.20;
+          return { u: du, v: dv, life };
+        });
+        const uAge = (t - userDribble.startT) * 0.26;
+        if (uAge >= 0 && uAge < 1.0) {
+          lakeDrops.push({ u: userDribble.u, v: userDribble.v, life: uAge });
+        }
+      }
+
+      const thinkCenterY = isChatting ? -0.32 : -0.18;
 
       for (let i = 0; i < TOTAL; i++) {
-        this.px[i] = lerp(this.px[i], this.tx[i], lerpRate);
-        this.py[i] = lerp(this.py[i], this.ty[i], lerpRate);
-        this.pz[i] = lerp(this.pz[i], this.tz[i], lerpRate);
-        this.cr[i] = lerp(this.cr[i], this.tr[i], 0.28);
-        this.cg[i] = lerp(this.cg[i], this.tg[i], 0.28);
-        this.cb[i] = lerp(this.cb[i], this.tb[i], 0.28);
-        this.ca[i] = lerp(this.ca[i], this.ta[i], 0.28);
+        const p = pts[i];
 
-        const alpha = this.ca[i];
-        if (alpha < 0.025) continue;
+        // ── 1) FLYING DOTS WAVE ──
+        const waveA = Math.sin(p.u * 2.5 + p.v * 1.8 + t * 0.72);
+        const waveB = Math.cos(p.u * 1.9 - p.v * 2.6 - t * 0.56);
+        const ribbonBend = Math.sin((p.u * 1.5 - p.v * 1.1) * 1.6 + t * 0.42);
+        const cursorLift = Math.exp(-((p.u - smoothMX * 0.85) ** 2 + (p.v - smoothMY * 0.85) ** 2) * 5.0) * 0.28;
 
-        const z = this.pz[i];
-        const depth = 2.45 - z;
-        if (depth <= 0.2) continue;
+        let targetX = p.u * 1.38 + waveB * 0.15 + ribbonBend * 0.10;
+        let targetY = p.v * 1.18 + waveA * 0.18 - ribbonBend * 0.09;
+        let targetZ = (waveA * 0.44 + waveB * 0.38 + cursorLift) * 0.88;
 
+        const waveCrest = Math.pow(0.5 + 0.5 * (waveA * 0.55 + waveB * 0.45), 1.25);
+        let energy = 0.16 + waveCrest * 0.92 + cursorLift * 0.85;
+
+        const spec = p.u * 2.1 - p.v * 1.7 + targetZ * 1.8 + t * 0.38;
+        let rCol = 82 + Math.sin(spec + 2.3) * 74 + energy * 56;
+        let gCol = 138 + Math.sin(spec + 0.4) * 82 + energy * 68;
+        let bCol = 224 + Math.cos(spec - 0.3) * 31;
+        let sizeMul = 1.05 + waveCrest * 0.28;
+
+        let isUniformSpace = Math.max(charBlend, thinkBlend);
+
+        // ── 2) UNIFIED 3D DOT-MATRIX ANIMAL CHARACTER (Cute Cat / Reindeer) ──
+        if (charBlend > 0.003) {
+          let chX, chY, chZ, chR, chG, chB, chE, chSz;
+
+          const fx = (p.fxRank >= 0) ? evalBackFxDot(p.fxRank, activeEmo, t, keyBounce) : null;
+          if (fx) {
+            chX = fx.x * (charScale / 0.42);
+            chY = fx.y * (charScale / 0.42) + charCenterY + charBobY;
+            chZ = fx.z * (charScale / 0.42);
+            chR = fx.rC; chG = fx.gC; chB = fx.bC;
+            chE = fx.bright; chSz = fx.sz;
+          } else if (charStyle === 'reindeer' && p.antlerRank >= 0 && p.antlerRank < ANTLER_COUNT) {
+            const ap = antlerPts[p.antlerRank];
+            const rx0 = ap.x * hrC - ap.y * hrS;
+            const ry0 = ap.x * hrS + ap.y * hrC;
+            const ry1 = ry0 * hpC - ap.z * hpS;
+            const rz1 = ry0 * hpS + ap.z * hpC;
+            const rx2 = rx0 * hyC + rz1 * hyS;
+            const rz2 = -rx0 * hyS + rz1 * hyC;
+
+            chX = rx2 * charScale;
+            chY = ry1 * charScale + charCenterY + charBobY;
+            chZ = rz2 * charScale;
+            const tipGlow = Math.max(0, (-ap.y - 0.80) / 0.65);
+            chR = 232 + tipGlow * 23;
+            chG = 186 + tipGlow * 34;
+            chB = 128 + tipGlow * 38;
+            chE = 0.56 + tipGlow * 0.42;
+            chSz = 1.18 + tipGlow * 0.22;
+          } else {
+            const feat = evalFaceMatrix(p, activeEmo, t, blinkAmt, charStyle);
+            const pop = feat ? feat.popZ : 0;
+
+            let bx0, by0, bz0;
+            if (charStyle === 'reindeer') { bx0 = p.cxDeer; by0 = p.cyDeer; bz0 = p.czDeer; }
+            else { bx0 = p.cxCat; by0 = p.cyCat; bz0 = p.czCat; }
+
+            const breath = 1.0 + Math.sin(t * 2.0 + p.sy * 1.4) * 0.011;
+            const lx0 = bx0 * (1 + pop) * sxMul * breath;
+            const ly0 = by0 * (1 + pop) * syMul * breath;
+            const lz0 = bz0 * (1 + pop) * szMul * breath;
+
+            const rx0 = lx0 * hrC - ly0 * hrS;
+            const ry0 = lx0 * hrS + ly0 * hrC;
+            const ry1 = ry0 * hpC - lz0 * hpS;
+            const rz1 = ry0 * hpS + lz0 * hpC;
+            const rx2 = rx0 * hyC + rz1 * hyS;
+            const rz2 = -rx0 * hyS + rz1 * hyC;
+
+            chX = rx2 * charScale;
+            chY = ry1 * charScale + charCenterY + charBobY;
+            chZ = rz2 * charScale;
+
+            if (feat) {
+              chR = feat.rC; chG = feat.gC; chB = feat.bC;
+              chE = feat.bright; chSz = feat.sz;
+            } else {
+              const frontSoft = Math.max(0, rz2);
+              const diffuse = Math.pow(frontSoft, 1.10) * 0.56;
+              const backGhost = (rz2 < 0) ? (Math.abs(p.sx) < 0.55 && Math.abs(p.sy - 0.06) < 0.45 ? 0.025 : 0.095) : 0.05;
+              chE = backGhost + diffuse;
+              chSz = 0.92 + frontSoft * 0.28;
+
+              if (charStyle === 'reindeer') { chR = 196; chG = 148; chB = 112; }
+              else if (activeEmo === 'love') { chR = 185; chG = 114; chB = 188; }
+              else if (activeEmo === 'laughing') { chR = 132; chG = 188; chB = 224; }
+              else if (activeEmo === 'excited') { chR = 112; chG = 184; chB = 248; }
+              else if (activeEmo === 'crying') { chR = 76; chG = 136; chB = 228; }
+              else if (activeEmo === 'sleepy') { chR = 104; chG = 132; chB = 205; }
+              else { chR = 96; chG = 166; chB = 242; }
+            }
+          }
+
+          targetX = targetX * (1 - charBlend) + chX * charBlend;
+          targetY = targetY * (1 - charBlend) + chY * charBlend;
+          targetZ = targetZ * (1 - charBlend) + chZ * charBlend;
+          rCol = rCol * (1 - charBlend) + chR * charBlend;
+          gCol = gCol * (1 - charBlend) + chG * charBlend;
+          bCol = bCol * (1 - charBlend) + chB * charBlend;
+          energy = energy * (1 - charBlend) + chE * charBlend;
+          sizeMul = sizeMul * (1 - charBlend) + chSz * charBlend;
+        }
+
+        // ── 3) SLOW, SERENE THINKING ANIMATIONS ──
+        if (thinkBlend > 0.003) {
+          let tx = targetX, ty = targetY, tz = targetZ, te = 0.75;
+          let tr = rCol, tg = gCol, tb = bCol, tSz = 1.0;
+
+          if (thinkMode === 'gemini3' || thinkMode === 'threebody') {
+            const bId = p.bodyId;
+            const cPos = sphereCenters[bId];
+            const pulse = spherePulses[bId];
+            const sphereR = thinkMode === 'gemini3' ? (0.150 + pulse * 0.014) : 0.152;
+
+            if (p.isMiniSurface) {
+              const spA = t * (thinkMode === 'gemini3' ? (0.40 + bId * 0.06) : (0.42 - bId * 0.06));
+              const cs = Math.cos(spA), ss = Math.sin(spA);
+              const nx = p.lx * cs - p.lz * ss;
+              const ny = p.ly;
+              const nz = p.lx * ss + p.lz * cs;
+
+              tx = cPos.x + nx * sphereR;
+              ty = cPos.y + thinkCenterY + ny * sphereR;
+              tz = cPos.z + nz * sphereR;
+
+              const sh = shadeCharacterMatchedSphere(nx, ny, nz, bId, pulse);
+              tr = sh.tr; tg = sh.tg; tb = sh.tb; te = sh.te; tSz = sh.tSz;
+            } else {
+              const gx = p.gwU * 1.48;
+              const gz = p.gwV * 1.24;
+              let wellDip = 0;
+              let wellGlow = 0;
+              for (let k = 0; k < 3; k++) {
+                const bp = sphereCenters[k];
+                const d2 = (gx - bp.x) ** 2 + (gz - bp.z) ** 2;
+                const pull = 0.105 / (d2 + 0.13);
+                wellDip += pull;
+                wellGlow += pull * (0.72 + spherePulses[k] * 0.65);
+              }
+              const gy = 0.28 + Math.min(0.46, wellDip * 0.36);
+              const pitchG = 0.30;
+              const cp = Math.cos(pitchG), sp = Math.sin(pitchG);
+              tx = gx;
+              ty = (gy * cp - gz * sp) + thinkCenterY * 0.40;
+              tz = gy * sp + gz * cp;
+
+              const edgeFade = Math.max(0, 1 - Math.pow(Math.hypot(p.gwU, p.gwV) * 0.78, 2.3));
+              const glowAmt = Math.min(1.15, wellGlow * 0.78);
+              te = (0.14 + glowAmt * 0.62) * edgeFade;
+              tr = 74 + glowAmt * 98;
+              tg = 146 + glowAmt * 92;
+              tb = 238 + Math.min(17, glowAmt * 17);
+              tSz = 0.76 + glowAmt * 0.56;
+            }
+          } else if (thinkMode === 'beacon') {
+            const su = p.u * 1.45;
+            const sv = p.v * 1.28;
+            const dBeacon = Math.hypot(p.u - beaconU, p.v - beaconV);
+            const ringWave = Math.sin(dBeacon * 20.0 - t * 3.1) * Math.exp(-dBeacon * 1.32);
+            const beaconCore = Math.exp(-dBeacon * dBeacon * 55.0);
+            const liftY = -ringWave * 0.24 - beaconCore * (0.06 + Math.sin(t * 3.1) * 0.03);
+
+            const pitch = 0.96;
+            const cp = Math.cos(pitch), sp = Math.sin(pitch);
+            tx = su;
+            ty = (liftY * cp - sv * sp) * 0.95 + 0.02;
+            tz = liftY * sp + sv * cp;
+
+            const crest = Math.max(0, ringWave) * 1.35;
+            te = 0.16 + crest * 0.85 + beaconCore * 1.1;
+            tr = 74 + crest * 115 + beaconCore * 180;
+            tg = 152 + crest * 98 + beaconCore * 100;
+            tb = 240 + beaconCore * 15;
+            tSz = 1.0 + crest * 0.6 + beaconCore * 1.1;
+            isUniformSpace = isUniformSpace * (1 - thinkBlend);
+          } else if (thinkMode === 'freq') {
+            const bandCount = 22;
+            const bandId = p.r % bandCount;
+            const bandNorm = (bandId / (bandCount - 1)) * 2 - 1;
+            const subDot = (p.c + Math.floor(p.r / bandCount) * COLS) / (COLS * 3);
+            const xNorm = subDot * 2 - 1;
+
+            const env = Math.exp(-xNorm * xNorm * 1.85);
+            const f1 = Math.sin(xNorm * 8.5 - t * 1.85 + bandId * 0.42) * 0.24;
+            const f2 = Math.cos(xNorm * 16.0 + t * 2.45 - bandId * 0.35) * 0.11;
+            const f3 = Math.sin(xNorm * 25.0 - t * 3.20 + bandId * 0.65) * 0.045;
+            const amp = (f1 + f2 + f3) * env;
+
+            const yRaw = amp;
+            const zRaw = bandNorm * 0.92;
+            const pitch = 0.48;
+            tx = xNorm * 1.48;
+            ty = yRaw * Math.cos(pitch) - zRaw * Math.sin(pitch) + thinkCenterY * 0.45;
+            tz = yRaw * Math.sin(pitch) + zRaw * Math.cos(pitch);
+
+            const peak = Math.min(1, Math.abs(amp) * 3.4);
+            te = (0.24 + peak * 0.82) * (0.45 + env * 0.65);
+            tr = 88 + peak * 135 + Math.sin(bandNorm * 2.5 + t * 0.4) * 35;
+            tg = 158 + peak * 90;
+            tb = 250 - peak * 25;
+            tSz = 1.0 + peak * 0.55;
+            isUniformSpace = isUniformSpace * (1 - thinkBlend);
+          } else if (thinkMode === 'lake') {
+            const distFrac = (1 - p.v) * 0.5;
+            const zWater = 1.22 - Math.pow(distFrac, 1.48) * 5.25;
+            const xSpan = 1.42 + Math.pow(distFrac, 1.35) * 3.90;
+            const wx = p.u * xSpan;
+
+            const calm1 = Math.sin(wx * 2.1 + zWater * 2.8 + t * 0.72) * 0.028;
+            const calm2 = Math.cos(wx * 3.6 - zWater * 4.2 - t * 0.55) * 0.015;
+            const calm3 = Math.sin(wx * 6.5 + zWater * 7.0 + t * 0.95) * 0.007;
+
+            let dribbleY = 0;
+            let dribbleGlow = 0;
+            for (let d = 0; d < lakeDrops.length; d++) {
+              const dr = lakeDrops[d];
+              const drDistFrac = (1 - dr.v) * 0.5;
+              const drZ = 1.10 - Math.pow(drDistFrac, 1.35) * 3.60;
+              const drX = dr.u * (1.20 + drDistFrac * 2.10);
+              const dist = Math.hypot(wx - drX, zWater - drZ);
+              const frontR = dr.life * 1.02;
+              const ringDist = Math.abs(dist - frontR);
+              const fade = Math.sin(dr.life * Math.PI) * Math.exp(-dist * 1.65);
+              const ringEnv = Math.exp(-(ringDist * ringDist) * 32.0);
+              const ripple = Math.sin((dist - frontR) * 24.0) * ringEnv * fade;
+              const splashLife = dr.life < 0.25 ? Math.sin((dr.life / 0.25) * Math.PI) : 0;
+              const splashPeak = splashLife * Math.exp(-dist * dist * 135.0) * 0.16;
+              dribbleY += ripple * 0.072 + splashPeak;
+              dribbleGlow += (Math.max(0, Math.cos((dist - frontR) * 24.0)) * ringEnv * fade * 1.45) + splashPeak * 7.5;
+            }
+
+            const waterH = calm1 + calm2 + calm3 + dribbleY;
+            tx = wx;
+            ty = (0.34 - waterH) + zWater * 0.21;
+            tz = zWater;
+
+            const moonBeam = Math.exp(-((p.u - 0.02) ** 2) * 4.2) * (0.36 + distFrac * 0.42);
+            const waveGlint = Math.max(0, (calm1 + calm2) * 16.0) * (0.55 + moonBeam * 2.4);
+            const horizonMist = Math.max(0.28, 1.0 - Math.pow(distFrac, 1.8) * 0.58);
+
+            te = (0.28 + moonBeam * 0.62 + waveGlint * 0.72 + dribbleGlow * 1.35) * horizonMist;
+            tr = 74 + waveGlint * 76 + dribbleGlow * 158 + moonBeam * 102;
+            tg = 152 + waveGlint * 80 + dribbleGlow * 108 + moonBeam * 86;
+            tb = 236 + dribbleGlow * 19 + moonBeam * 19;
+            tSz = (1.02 + waveGlint * 0.34 + dribbleGlow * 0.85) * (1.06 - distFrac * 0.28);
+            isUniformSpace = isUniformSpace * (1 - thinkBlend);
+          }
+
+          targetX = targetX * (1 - thinkBlend) + tx * thinkBlend;
+          targetY = targetY * (1 - thinkBlend) + ty * thinkBlend;
+          targetZ = targetZ * (1 - thinkBlend) + tz * thinkBlend;
+          energy = energy * (1 - thinkBlend) + te * thinkBlend;
+          rCol = rCol * (1 - thinkBlend) + tr * thinkBlend;
+          gCol = gCol * (1 - thinkBlend) + tg * thinkBlend;
+          bCol = bCol * (1 - thinkBlend) + tb * thinkBlend;
+          sizeMul = sizeMul * (1 - thinkBlend) + tSz * thinkBlend;
+        }
+
+        const lerpRate = reduceMotion ? 1.0 : ((thinkingNow && thinkBlend > 0.88) ? 0.88 : ((thinkingNow && thinkBlend > 0.65) ? 0.65 : 0.42));
+        p.px += (targetX - p.px) * lerpRate;
+        p.py += (targetY - p.py) * lerpRate;
+        p.pz += (targetZ - p.pz) * lerpRate;
+
+        if (energy < 0.015) continue;
+
+        const x1 = p.px * cosY - p.pz * sinY;
+        const z1 = p.px * sinY + p.pz * cosY;
+        const y2 = p.py * cosX - z1 * sinX;
+        const z2 = p.py * sinX + z1 * cosX;
+
+        const depth = 2.45 - z2;
+        if (depth < 0.28) continue;
         const proj = 2.05 / depth;
-        const sx = cx + (this.px[i] - camX) * proj * unit;
-        const sy = cy - (this.py[i] - camY) * proj * unit;
 
-        if (sx < -6 || sx > w + 6 || sy < -6 || sy > h + 6) continue;
+        const objScale = Math.min(W, H) * 0.48;
+        const scaleX = (W * 0.44) * (1 - isUniformSpace) + objScale * isUniformSpace;
+        const scaleY = (H * 0.46) * (1 - isUniformSpace) + objScale * isUniformSpace;
 
-        const size = clamp(1.38 * proj, 0.85, 3.1);
-        const r = Math.round(this.cr[i]);
-        const g = Math.round(this.cg[i]);
-        const b = Math.round(this.cb[i]);
+        const sx = cx + x1 * scaleX * proj;
+        const sy = cy + y2 * scaleY * proj;
+        if (sx < -8 || sx > W + 8 || sy < -8 || sy > H + 8) continue;
 
-        ctx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
-        ctx.fillRect(sx - size * 0.5, sy - size * 0.5, size, size);
+        const crest = Math.max(0, Math.min(1.35, energy));
+        const alpha = Math.min(0.99, Math.max(0.02, crest * 0.92 * (1.24 - depth * 0.16)));
+        const dotSize = Math.max(1.15, (1.05 + crest * 1.15) * sizeMul * (proj * 0.82));
+
+        ctx.fillStyle = `rgba(${Math.min(255, Math.round(rCol))},${Math.min(255, Math.round(gCol))},${Math.min(255, Math.round(bCol))},${alpha.toFixed(2)})`;
+        ctx.fillRect(sx - dotSize * 0.5, sy - dotSize * 0.5, dotSize, dotSize);
       }
+
+      if (!reduceMotion) requestAnimationFrame(render);
     }
 
-    start() {
-      const loop = (now) => {
-        this.renderFrame(now, false);
-        this.rafId = window.requestAnimationFrame(loop);
+    function getSnapshot() {
+      return {
+        character: charStyle,
+        emotion: activeEmo,
+        thinking: isThinkingState,
+        thinkMode,
+        thinkLabel: THINK_LABELS[thinkMode],
+        showingCharacter: shouldShowCharacter(),
+        isTyping: isTypingLocked,
+        isChatting
       };
-      this.rafId = window.requestAnimationFrame(loop);
     }
+
+    function normalizeEmotion(emo) {
+      if (!emo || emo === 'neutral') return 'idle';
+      return emo;
+    }
+
+    requestAnimationFrame(render);
+
+    return {
+      reduceMotion,
+      getCharacter: () => charStyle,
+      getSnapshot,
+      setTyping: ({ typing, progress, emotion, bounce }) => {
+        isTypingLocked = Boolean(typing);
+        if (isTypingLocked) {
+          isThinkingState = false;
+          autoShowsChar = true;
+          cycleElapsed = 0;
+          typingProgress = typeof progress === 'number' ? progress : 0;
+          if (bounce) keyBounce = 1.0;
+          activeEmo = normalizeEmotion(emotion);
+        } else {
+          activeEmo = 'idle';
+          cycleElapsed = 0;
+        }
+        onStateChange(getSnapshot());
+        if (reduceMotion) requestAnimationFrame(render);
+      },
+      startThinking: () => {
+        isChatting = true;
+        isTypingLocked = false;
+        thinkRotationCursor = (thinkRotationCursor + 1) % THINK_ROTATION.length;
+        thinkMode = THINK_ROTATION[thinkRotationCursor];
+        isThinkingState = true;
+        onStateChange(getSnapshot());
+        if (reduceMotion) requestAnimationFrame(render);
+        return { thinkMode, thinkLabel: THINK_LABELS[thinkMode] };
+      },
+      stopThinking: (emotion) => {
+        isThinkingState = false;
+        activeEmo = normalizeEmotion(emotion);
+        autoShowsChar = true;
+        onStateChange(getSnapshot());
+        if (reduceMotion) requestAnimationFrame(render);
+      },
+      resetToIdle: () => {
+        isChatting = false;
+        isTypingLocked = false;
+        isThinkingState = false;
+        cycleElapsed = 0;
+        autoShowsChar = true;
+        activeEmo = 'idle';
+        onStateChange(getSnapshot());
+        if (reduceMotion) requestAnimationFrame(render);
+      }
+    };
   }
 
-  window.DotPortfolioEngine = DotPortfolioEngine;
+  window.createUnifiedDotEngine = createUnifiedDotEngine;
 })();
