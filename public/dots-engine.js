@@ -22,19 +22,40 @@
 
   function createUnifiedDotEngine(canvas, options) {
     const onStateChange = (options && options.onStateChange) || function () {};
+    const dotWindowEl = (options && options.dotWindowEl) || document.querySelector('.dot-window');
     const ctx = canvas.getContext('2d');
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+    let chatWindowTop = 48;
+    let chatWindowBottom = 220;
+
+    function measureDotWindow() {
+      if (dotWindowEl) {
+        const rect = dotWindowEl.getBoundingClientRect();
+        if (rect.height > 0) {
+          chatWindowTop = rect.top;
+          chatWindowBottom = rect.bottom;
+          return;
+        }
+      }
+      chatWindowTop = 48;
+      chatWindowBottom = Math.min(H * 0.32, 236);
+    }
+
     function resize() {
       W = window.innerWidth;
       H = window.innerHeight;
       canvas.width = Math.floor(W * DPR);
       canvas.height = Math.floor(H * DPR);
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      measureDotWindow();
     }
     resize();
     window.addEventListener('resize', resize);
+    if (dotWindowEl && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(measureDotWindow).observe(dotWindowEl);
+    }
 
     const COLS = 100, ROWS = 66, TOTAL = COLS * ROWS;
 
@@ -670,9 +691,46 @@
       const hpC = Math.cos(headPitch), hpS = Math.sin(headPitch);
       const hrC = Math.cos(headRoll), hrS = Math.sin(headRoll);
 
+      const objScale = Math.min(W, H) * 0.48;
+      const cx = W * 0.5, cy = H * 0.5;
+      const proj0 = 2.05 / 2.45;
       const styleScaleMul = (charStyle === 'reindeer') ? 0.88 : 1.0;
-      const charScale = (isChatting ? 0.24 : 0.42) * styleScaleMul;
-      const charCenterY = isChatting ? -0.58 : (charStyle === 'reindeer' ? -0.10 : -0.17);
+
+      let charScale = 0.42 * styleScaleMul;
+      let charCenterY = (charStyle === 'reindeer') ? -0.10 : -0.17;
+      let chatBandCenterPx = cy;
+
+      if (isChatting && objScale > 0) {
+        const bandTop = Math.max(14, chatWindowTop - 10);
+        const bandBottom = Math.max(bandTop + 80, chatWindowBottom - 12);
+        const bandH = bandBottom - bandTop;
+        chatBandCenterPx = (bandTop + bandBottom) * 0.5;
+
+        const localMin = (charStyle === 'reindeer') ? -1.50 : -1.16;
+        const localMax = (charStyle === 'reindeer') ? 1.10 : 1.08;
+        const localSpan = localMax - localMin;
+        const localMid = (localMin + localMax) * 0.5;
+
+        const fitScale = (bandH * 0.84) / (localSpan * objScale * proj0);
+        const maxChatScale = (charStyle === 'reindeer') ? 0.27 : 0.30;
+        const minChatScale = (charStyle === 'reindeer') ? 0.14 : 0.16;
+        charScale = Math.max(minChatScale, Math.min(maxChatScale, fitScale));
+
+        charCenterY = (chatBandCenterPx - cy) / (objScale * proj0) - localMid * charScale;
+
+        // Perspective guard: ensure worst-case chin dot (including bobbing & back-hemisphere foreshortening)
+        // stays strictly above bandBottom so .messages never overlaps the character face.
+        const maxDownBob = 0.035;
+        const yChinWorld = localMax * charScale + charCenterY + maxDownBob;
+        const projChin = yChinWorld < 0
+          ? (2.05 / (2.45 + 0.65 * charScale))
+          : (2.05 / (2.45 - 0.65 * charScale));
+        const worstBottomPx = cy + yChinWorld * objScale * projChin;
+        if (worstBottomPx > bandBottom) {
+          charCenterY += (bandBottom - worstBottomPx) / (objScale * projChin);
+        }
+      }
+
       let charBobY = Math.sin(t * 1.9) * 0.020;
       let sxMul = 1.02, syMul = 0.98, szMul = 0.96;
 
@@ -697,10 +755,13 @@
         sxMul = 1.05; syMul = 0.94;
       }
 
+      if (isChatting) {
+        charBobY *= 0.55;
+      }
+
       ctx.fillStyle = '#030407';
       ctx.fillRect(0, 0, W, H);
 
-      const cx = W * 0.5, cy = H * 0.5;
       const camRotY = smoothMX * 0.11 * (1 - charBlend * 0.78);
       const camRotX = smoothMY * 0.07 * (1 - charBlend * 0.78);
       const cosY = Math.cos(camRotY), sinY = Math.sin(camRotY);
@@ -743,7 +804,9 @@
         }
       }
 
-      const thinkCenterY = isChatting ? -0.32 : -0.18;
+      const thinkCenterY = isChatting
+        ? Math.max(-1.15, Math.min(-0.32, ((chatBandCenterPx - cy) / Math.max(1, objScale * proj0)) * 0.62))
+        : -0.18;
 
       for (let i = 0; i < TOTAL; i++) {
         const p = pts[i];
@@ -1023,7 +1086,6 @@
         if (depth < 0.28) continue;
         const proj = 2.05 / depth;
 
-        const objScale = Math.min(W, H) * 0.48;
         const scaleX = (W * 0.44) * (1 - isUniformSpace) + objScale * isUniformSpace;
         const scaleY = (H * 0.46) * (1 - isUniformSpace) + objScale * isUniformSpace;
 
@@ -1051,7 +1113,8 @@
         thinkLabel: THINK_LABELS[thinkMode],
         showingCharacter: shouldShowCharacter(),
         isTyping: isTypingLocked,
-        isChatting
+        isChatting,
+        dotCount: TOTAL
       };
     }
 
@@ -1080,6 +1143,7 @@
           cycleElapsed = 0;
         }
         onStateChange(getSnapshot());
+        measureDotWindow();
         if (reduceMotion) requestAnimationFrame(render);
       },
       startThinking: () => {
@@ -1089,6 +1153,7 @@
         thinkMode = THINK_ROTATION[thinkRotationCursor];
         isThinkingState = true;
         onStateChange(getSnapshot());
+        measureDotWindow();
         if (reduceMotion) requestAnimationFrame(render);
         return { thinkMode, thinkLabel: THINK_LABELS[thinkMode] };
       },
@@ -1097,6 +1162,7 @@
         activeEmo = normalizeEmotion(emotion);
         autoShowsChar = true;
         onStateChange(getSnapshot());
+        measureDotWindow();
         if (reduceMotion) requestAnimationFrame(render);
       },
       resetToIdle: () => {
@@ -1107,6 +1173,7 @@
         autoShowsChar = true;
         activeEmo = 'idle';
         onStateChange(getSnapshot());
+        measureDotWindow();
         if (reduceMotion) requestAnimationFrame(render);
       }
     };
