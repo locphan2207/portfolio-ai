@@ -16,7 +16,14 @@ npm test
 npm run dev
 ```
 
-Copy `.env.example` to `.env` for local configuration (`GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GEMINI_MODEL`, `FIRESTORE_DATABASE_ID`, `ADMIN_EMAIL`). Never commit `.env*` files or secrets.
+Copy `.env.example` to `.env` for local configuration (`GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GEMINI_MODEL`, `FIRESTORE_DATABASE_ID`, `ADMIN_EMAIL`). Never commit `.env*` files, secrets, or `firebase-applet-config.json`.
+
+To regenerate `firebase-applet-config.json` locally on a fresh clone (for `/admin` Google Sign-In):
+
+```bash
+APP_ID=$(gcloud alpha firebase apps list --project="<PROJECT_ID>" --platform=web --limit=1 --format="value(appId)" --quiet)
+gcloud alpha firebase apps sdk-config "${APP_ID}" --project="<PROJECT_ID>" --quiet > firebase-applet-config.json
+```
 
 ## Docs & Agent Setup
 

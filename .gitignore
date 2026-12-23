@@ -12,6 +12,7 @@ build/
 *.pem
 *.key
 service-account*.json
+firebase-applet-config.json
 
 # Logs & OS artifacts
 *.log
