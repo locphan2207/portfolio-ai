@@ -1,0 +1,2013 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loc Phan — Unified 3D Dot-Matrix AI</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  --bg: #030407;
+  --text: #eef3fb;
+  --muted: #8b96a8;
+  --dim: #5c6678;
+  --surface: rgba(12, 16, 24, 0.72);
+  --surface-strong: rgba(16, 21, 32, 0.88);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-hi: rgba(130, 185, 255, 0.36);
+  --accent: #68a8ff;
+  --mint: #56e3be;
+  --gold: #f6c453;
+  --rose: #ff6b93;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button, input { font-family: inherit; }
+button { cursor: pointer; border: 0; background: none; color: inherit; }
+a { color: inherit; text-decoration: none; }
+
+#dotCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  display: block;
+}
+
+.read-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(180deg,
+    rgba(3,4,7,0.16) 0%,
+    rgba(3,4,7,0.0) 18%,
+    rgba(3,4,7,0.0) 58%,
+    rgba(3,4,7,0.72) 86%,
+    rgba(3,4,7,0.92) 100%);
+  transition: opacity 420ms var(--ease);
+}
+body.is-thinking .read-scrim { opacity: 0.42; }
+
+/* ── App Shell ── */
+.app {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  pointer-events: none;
+}
+.app > * { pointer-events: auto; }
+
+/* ── Top Bar ── */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 20px 8px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.88rem;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+.brand__dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 12px rgba(104, 168, 255, 0.9);
+  transition: background 300ms ease, box-shadow 300ms ease;
+}
+body.is-thinking .brand__dot { background: var(--mint); box-shadow: 0 0 14px var(--mint); }
+body.emo-excited .brand__dot { background: var(--gold); box-shadow: 0 0 14px var(--gold); }
+body.emo-laughing .brand__dot { background: var(--gold); box-shadow: 0 0 14px var(--gold); }
+body.emo-love .brand__dot { background: var(--rose); box-shadow: 0 0 14px var(--rose); }
+body.emo-crying .brand__dot { background: #64b5ff; box-shadow: 0 0 14px #64b5ff; }
+body.emo-sleepy .brand__dot { background: #9fb4ff; box-shadow: 0 0 12px #9fb4ff; }
+.brand__sub { color: var(--muted); font-weight: 400; font-size: 0.78rem; }
+
+.top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.pill-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(14px);
+  transition: border-color 180ms ease, color 180ms ease, background 180ms ease;
+}
+.pill-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
+.pill-btn[aria-pressed="true"] {
+  color: #dffef4;
+  border-color: rgba(86, 227, 190, 0.45);
+  background: rgba(86, 227, 190, 0.14);
+}
+#newChatBtn { display: none; }
+body.is-chatting #newChatBtn { display: inline-flex; }
+
+/* ── Collapsible Controls Tray ── */
+.studio-tray {
+  margin: 0 auto;
+  width: min(1060px, calc(100% - 28px));
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: rgba(9, 12, 19, 0.78);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: opacity 250ms ease, transform 250ms var(--ease);
+}
+body.tray-collapsed .studio-tray {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+  height: 0;
+  padding: 0;
+  border-width: 0;
+  overflow: hidden;
+}
+.tray-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.tray-label {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+  min-width: 78px;
+}
+.tray-group { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.tray-sep {
+  width: 1px;
+  height: 15px;
+  background: rgba(255,255,255,0.12);
+  margin: 0 4px;
+}
+.opt-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: all 170ms var(--ease);
+}
+.opt-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.2); }
+.opt-btn[aria-pressed="true"] {
+  color: #fff;
+  background: rgba(104, 168, 255, 0.22);
+  border-color: rgba(104, 168, 255, 0.58);
+}
+.opt-btn--stage[aria-pressed="true"] {
+  color: #fff4d6;
+  background: rgba(246, 196, 83, 0.16);
+  border-color: rgba(246, 196, 83, 0.5);
+}
+.opt-btn--char[aria-pressed="true"] {
+  color: #ffe3ee;
+  background: rgba(255, 107, 147, 0.18);
+  border-color: rgba(255, 107, 147, 0.52);
+}
+.opt-btn--emo[aria-pressed="true"] {
+  color: #e6fff8;
+  background: rgba(86, 227, 190, 0.18);
+  border-color: rgba(86, 227, 190, 0.52);
+}
+
+/* ── Main Stage ── */
+.stage {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 20px 24px;
+  position: relative;
+  pointer-events: none;
+}
+.stage > * { pointer-events: auto; }
+
+.dot-window {
+  flex: 1;
+  width: 100%;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 10px;
+  pointer-events: none;
+}
+body.is-chatting .dot-window {
+  flex: 0 0 auto;
+  min-height: 155px;
+  padding-bottom: 4px;
+}
+
+.status-badge {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(10, 14, 22, 0.65);
+  border: 1px solid rgba(255,255,255,0.08);
+  backdrop-filter: blur(10px);
+  transition: all 240ms ease;
+}
+body.is-thinking .status-badge {
+  color: #a9f7e1;
+  border-color: rgba(86, 227, 190, 0.34);
+}
+body.emo-excited .status-badge {
+  color: #ffe7a8;
+  border-color: rgba(246, 196, 83, 0.40);
+}
+body.emo-love .status-badge {
+  color: #ffb8ce;
+  border-color: rgba(255, 107, 147, 0.40);
+}
+body.emo-crying .status-badge {
+  color: #a8d8ff;
+  border-color: rgba(104, 168, 255, 0.40);
+}
+
+/* ── Greeting ── */
+.greeting {
+  text-align: center;
+  max-width: 660px;
+  margin-bottom: 16px;
+  transition: opacity 320ms var(--ease), transform 320ms var(--ease);
+}
+.greeting__title {
+  margin: 0;
+  font-size: clamp(2.0rem, 4.1vw, 3.05rem);
+  font-weight: 500;
+  letter-spacing: -0.036em;
+  line-height: 1.08;
+  background: linear-gradient(180deg, #ffffff 15%, #c2d4f0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.greeting__sub {
+  margin: 8px auto 0;
+  max-width: 52ch;
+  font-size: 0.94rem;
+  line-height: 1.48;
+  color: var(--muted);
+}
+body.is-chatting .greeting {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* ── Messages ── */
+.messages {
+  display: none;
+  width: min(740px, 100%);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 4px 14px;
+  flex-direction: column;
+  gap: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.14) transparent;
+}
+body.is-chatting .messages { display: flex; }
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  animation: msgIn 300ms var(--ease) both;
+}
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.msg--user { align-items: flex-end; }
+.msg__bubble {
+  max-width: 82%;
+  padding: 10px 15px;
+  border-radius: 17px 17px 5px 17px;
+  background: rgba(104, 168, 255, 0.14);
+  border: 1px solid rgba(104, 168, 255, 0.28);
+  backdrop-filter: blur(12px);
+  font-size: 0.93rem;
+  line-height: 1.48;
+}
+.msg--ai { align-items: flex-start; }
+.msg__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 0.67rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.msg__label i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+}
+.msg__text {
+  max-width: 64ch;
+  font-size: 0.94rem;
+  line-height: 1.62;
+  color: #dce5f4;
+  background: rgba(9, 13, 21, 0.72);
+  border: 1px solid rgba(255,255,255,0.06);
+  backdrop-filter: blur(14px);
+  padding: 12px 15px;
+  border-radius: 14px;
+}
+.msg__text strong { color: #fff; font-weight: 580; }
+
+.thinking-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #a9f7e1;
+  font-size: 0.85rem;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(86, 227, 190, 0.08);
+  border: 1px solid rgba(86, 227, 190, 0.22);
+}
+.thinking-dots { display: inline-flex; gap: 4px; }
+.thinking-dots span {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--mint);
+  animation: td 1.4s infinite ease-in-out;
+}
+.thinking-dots span:nth-child(2) { animation-delay: 0.22s; }
+.thinking-dots span:nth-child(3) { animation-delay: 0.44s; }
+@keyframes td {
+  0%, 80%, 100% { transform: scale(0.55); opacity: 0.35; }
+  40% { transform: scale(1.15); opacity: 1; }
+}
+
+.inline-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 9px;
+  width: 100%;
+  margin-top: 6px;
+}
+.icard {
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: rgba(14, 19, 29, 0.84);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 180ms ease, transform 180ms var(--ease);
+}
+.icard:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+.icard__k { font-family: var(--mono); font-size: 0.64rem; color: var(--accent); letter-spacing: 0.07em; }
+.icard__t { font-size: 0.9rem; font-weight: 550; color: #fff; }
+.icard__d { font-size: 0.78rem; line-height: 1.44; color: var(--muted); }
+
+/* ── Composer ── */
+.composer-zone {
+  width: min(740px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.composer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 20px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(22px);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.65);
+  transition: border-color 220ms var(--ease), box-shadow 220ms var(--ease);
+}
+.composer:focus-within {
+  border-color: rgba(246, 196, 83, 0.56);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72), 0 0 0 4px rgba(246, 196, 83, 0.11);
+}
+.composer input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.96rem;
+  padding: 7px 0;
+}
+.composer input::placeholder { color: #6c778b; }
+.send-btn {
+  width: 39px; height: 39px;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  background: #edf3ff;
+  color: #070a10;
+  flex-shrink: 0;
+  transition: transform 180ms var(--ease), opacity 180ms ease;
+}
+.send-btn:hover { transform: scale(1.06); }
+.send-btn:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+}
+body.is-chatting .chips { justify-content: flex-start; width: 100%; }
+.chip {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 0.80rem;
+  color: var(--muted);
+  background: rgba(16, 20, 30, 0.66);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+  transition: border-color 200ms var(--ease), color 200ms var(--ease), transform 200ms var(--ease);
+}
+.chip:hover { border-color: rgba(104, 168, 255, 0.45); color: var(--text); transform: translateY(-1px); }
+
+@media (max-width: 680px) {
+  .brand__sub { display: none; }
+  .tray-label { min-width: 62px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body class="emo-idle">
+<canvas id="dotCanvas" aria-hidden="true"></canvas>
+<div class="read-scrim" aria-hidden="true"></div>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__dot" aria-hidden="true"></span>
+      <span>Loc Phan</span>
+      <span class="brand__sub">Unified 3D Dot AI</span>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="pill-btn" id="autoCycleBtn" aria-pressed="true">Auto-Cycle: On</button>
+      <button type="button" class="pill-btn" id="holdThinkBtn" aria-pressed="false">Preview Thinking: Off</button>
+      <button type="button" class="pill-btn" id="toggleTrayBtn" aria-pressed="true">Controls</button>
+      <button type="button" class="pill-btn" id="newChatBtn">New chat</button>
+    </div>
+  </header>
+
+  <section class="studio-tray" id="studioTray" aria-label="Stage, thinking animation, and animal character controls">
+    <div class="tray-row">
+      <span class="tray-label">STAGE</span>
+      <div class="tray-group" role="group" aria-label="Idle stage display mode">
+        <button type="button" class="opt-btn opt-btn--stage" data-stage="auto" aria-pressed="true">Auto-Cycle (Character ↔ Wave)</button>
+        <button type="button" class="opt-btn opt-btn--stage" data-stage="character" aria-pressed="false">Character</button>
+        <button type="button" class="opt-btn opt-btn--stage" data-stage="wave" aria-pressed="false">Flying Dots Wave</button>
+      </div>
+    </div>
+
+    <div class="tray-row">
+      <span class="tray-label">THINKING</span>
+      <div class="tray-group" role="group" aria-label="Dot thinking animations">
+        <button type="button" class="opt-btn" data-think="gemini3" aria-pressed="true">1. Gemini 3 Dots</button>
+        <button type="button" class="opt-btn" data-think="threebody" aria-pressed="false">2. 3-Body Spheres</button>
+        <button type="button" class="opt-btn" data-think="beacon" aria-pressed="false">3. Beacon Surface</button>
+        <button type="button" class="opt-btn" data-think="freq" aria-pressed="false">4. 3D Frequency Waves</button>
+        <button type="button" class="opt-btn" data-think="lake" aria-pressed="false">5. Lake Surface</button>
+      </div>
+    </div>
+
+    <div class="tray-row">
+      <span class="tray-label">CHARACTER</span>
+      <div class="tray-group" role="group" aria-label="Animal characters and expressions">
+        <button type="button" class="opt-btn opt-btn--char" data-char="cat" aria-pressed="true">Cute Cat</button>
+        <button type="button" class="opt-btn opt-btn--char" data-char="reindeer" aria-pressed="false">Reindeer</button>
+        <span class="tray-sep" aria-hidden="true"></span>
+        <button type="button" class="opt-btn opt-btn--emo" data-emo="idle" aria-pressed="true">Idle</button>
+        <button type="button" class="opt-btn opt-btn--emo" data-emo="excited" aria-pressed="false">Excited</button>
+        <button type="button" class="opt-btn opt-btn--emo" data-emo="sleepy" aria-pressed="false">Sleepy</button>
+        <button type="button" class="opt-btn opt-btn--emo" data-emo="love" aria-pressed="false">Love</button>
+        <button type="button" class="opt-btn opt-btn--emo" data-emo="laughing" aria-pressed="false">Laughing</button>
+        <button type="button" class="opt-btn opt-btn--emo" data-emo="crying" aria-pressed="false">Crying</button>
+        <button type="button" class="opt-btn opt-btn--emo" data-emo="surprised" aria-pressed="false">Surprised</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="stage">
+    <div class="dot-window">
+      <span class="status-badge" id="statusBadge">cute cat · idle · auto-cycling</span>
+    </div>
+
+    <section class="greeting" id="greeting">
+      <h1 class="greeting__title">Hi, I’m Loc’s AI.</h1>
+      <p class="greeting__sub">Type anything — watch the character look down excitedly or sleepily, and react live to positive or negative comments.</p>
+    </section>
+
+    <section class="messages" id="messages" aria-live="polite"></section>
+
+    <section class="composer-zone">
+      <form class="composer" id="chatForm">
+        <input id="promptInput" type="text" autocomplete="off" placeholder="Try typing something nice, funny, or mean... (or ask about Loc)" aria-label="Ask Loc's AI anything">
+        <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </form>
+
+      <div class="chips">
+        <button type="button" class="chip" data-q="What does Loc build at Google?">Google systems</button>
+        <button type="button" class="chip" data-q="Your portfolio is amazing and super cute!">Positive comment (Love)</button>
+        <button type="button" class="chip" data-q="Haha tell me a funny joke about Loc">Funny comment (Laughing)</button>
+        <button type="button" class="chip" data-q="This looks terrible and broken, I hate 3am bugs">Negative comment (Crying)</button>
+        <button type="button" class="chip" data-q="Show his side projects">Side projects</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  /* ═══════════════════════════════════════════════════════════════════════
+     UNIFIED 6,600-DOT 3D PARTICLE UNIVERSE
+     - 2 Chosen Animal Dot-Matrix Characters:
+         1) Cute Cat   (3D sculpted ears + pink inner ears + :3 smile + whiskers)
+         2) Reindeer   (3D branched dot antlers + ears + glowing red nose)
+     - 5 Serene Thinking Animations:
+         1) Gemini 3 Dots (exact same dot density & soft twilight-blue look as the character head!)
+         2) 3-Body Spheres (exact same dot density & soft twilight-blue look as the character head!)
+         3) Beacon Surface (interactive 3D dot plane with slow concentric beacon waves)
+         4) 3D Frequency Waves (22 layered harmonic wave ribbons)
+         5) Lake Surface (quiet flat moonlit lake with gentle lapping waves & scattered dribbles!)
+     ═══════════════════════════════════════════════════════════════════════ */
+  const canvas = document.getElementById('dotCanvas');
+  const ctx = canvas.getContext('2d');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const COLS = 100, ROWS = 66, TOTAL = COLS * ROWS;
+
+  /* ── Equal-area symmetric spherical dot-matrix builder (any dot count!) ── */
+  function buildEqualAreaRings(count) {
+    const R = Math.max(8, Math.round(Math.sqrt((count * Math.PI) / 4)));
+    const dPhi = Math.PI / R;
+    const ringCounts = [];
+    let sum = 0;
+    for (let r = 0; r < R; r++) {
+      const phi = (r + 0.5) * dPhi;
+      const n = Math.max(1, Math.round((2 * Math.PI * Math.sin(phi)) / dPhi));
+      ringCounts.push(n);
+      sum += n;
+    }
+    let diff = count - sum;
+    let ptr = Math.floor(R * 0.25);
+    while (diff !== 0) {
+      if (diff > 0) { ringCounts[ptr]++; diff--; }
+      else if (ringCounts[ptr] > 4) { ringCounts[ptr]--; diff++; }
+      ptr = (ptr + 1) % R;
+    }
+    const out = [];
+    for (let r = 0; r < R; r++) {
+      const phi = (r + 0.5) * dPhi;
+      const sinP = Math.sin(phi);
+      const y = -Math.cos(phi);
+      const n = ringCounts[r];
+      for (let j = 0; j < n; j++) {
+        const theta = ((j + 0.5) / n - 0.5) * Math.PI * 2;
+        out.push({
+          x: sinP * Math.sin(theta),
+          y,
+          z: sinP * Math.cos(theta)
+        });
+      }
+    }
+    return out;
+  }
+
+  /* ── Build 3D tubular branched Reindeer Antlers (300 spaced dots: 150 left + 150 right) ── */
+  function buildAntlerPoints(count) {
+    const half = Math.floor(count / 2);
+    const out = [];
+    for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+      const s = sideIdx === 0 ? -1 : 1;
+      let written = 0;
+      function addTube(ptsCurve, rings, perRing, radBase, radTip) {
+        for (let r = 0; r < rings && written < half; r++) {
+          const u = r / Math.max(1, rings - 1);
+          const f = u * (ptsCurve.length - 1);
+          const i0 = Math.min(ptsCurve.length - 2, Math.floor(f));
+          const frac = f - i0;
+          const p0 = ptsCurve[i0], p1 = ptsCurve[i0 + 1];
+          const cx = p0[0] + (p1[0] - p0[0]) * frac;
+          const cy = p0[1] + (p1[1] - p0[1]) * frac;
+          const cz = p0[2] + (p1[2] - p0[2]) * frac;
+          const rad = radBase + (radTip - radBase) * u;
+          for (let k = 0; k < perRing && written < half; k++) {
+            const ang = (k / perRing) * Math.PI * 2 + r * 0.5;
+            out.push({
+              x: s * (cx + Math.cos(ang) * rad),
+              y: cy + Math.sin(ang) * rad * 0.45,
+              z: cz + Math.sin(ang) * rad
+            });
+            written++;
+          }
+        }
+      }
+      addTube([[0.34, -0.82, 0.04], [0.44, -1.04, 0.05], [0.58, -1.24, 0.02], [0.66, -1.42, -0.02]], 16, 5, 0.040, 0.020);
+      addTube([[0.45, -1.06, 0.05], [0.36, -1.22, 0.14], [0.30, -1.34, 0.18]], 9, 4, 0.030, 0.016);
+      addTube([[0.55, -1.19, 0.03], [0.72, -1.24, 0.02], [0.82, -1.33, 0.00]], 8, 4, 0.028, 0.015);
+      while (written < half) {
+        const u = written / half;
+        out.push({ x: s * (0.48 + u * 0.16), y: -1.12 - u * 0.24, z: 0.04 });
+        written++;
+      }
+    }
+    return out;
+  }
+
+  /* ── Build 6,600-point Animal Character Sphere + EXACT density-matched 900-dot Mini-Spheres ── */
+  // Character Head: 6,600 dots at R = 0.42  -> surface density ~ 2,977 dots / unit^2 (~8.4px apart!)
+  // Small Thinking Spheres (Gemini 3 Dots & 3-Body): R = 0.155 -> 0.136x area -> 900 dots/sphere!
+  // Result: IDENTICAL airy ~8.4px equal-area dot lattice as the character head!
+  const MINI_DOTS_PER_SPHERE = 900;
+  const miniSpherePts = buildEqualAreaRings(MINI_DOTS_PER_SPHERE);
+
+  const rawHead = buildEqualAreaRings(TOTAL);
+  const charSphere = rawHead.map(({ x, y, z }) => {
+    const absX = Math.abs(x);
+    const signX = x >= 0 ? 1 : -1;
+
+    // 1) Cute Cat head
+    const dEar = Math.hypot((absX - 0.54) / 0.30, (y + 0.72) / 0.30, (z - 0.04) / 0.42);
+    let cxCat = x * 1.09, cyCat = y * 0.91 + 0.06, czCat = z * 0.94;
+    let isCatInnerEar = false;
+    if (dEar < 1.0 && y < -0.34) {
+      const lift = Math.pow(1 - dEar, 1.38) * 0.48;
+      cxCat += signX * lift * 0.30;
+      cyCat -= lift * 0.96;
+      czCat += lift * 0.05;
+      if (z > 0.04 && dEar < 0.54 && y < -0.52) isCatInnerEar = true;
+    }
+    if (y > 0.05 && y < 0.65) {
+      cxCat *= (1 + Math.sin(((y - 0.05) / 0.60) * Math.PI) * 0.065);
+    }
+
+    // 2) Reindeer head
+    const dREar = Math.hypot((absX - 0.78) / 0.24, (y + 0.42) / 0.24, (z - 0.02) / 0.34);
+    let cxDeer = x * 1.02, cyDeer = y * 0.96 + 0.06, czDeer = z * 0.96;
+    let isDeerInnerEar = false;
+    if (dREar < 1.0 && absX > 0.54) {
+      const liftR = Math.pow(1 - dREar, 1.35) * 0.34;
+      cxDeer += signX * liftR * 0.96;
+      cyDeer -= liftR * 0.28;
+      if (z > 0.05 && dREar < 0.55) isDeerInnerEar = true;
+    }
+
+    return {
+      x, y, z,
+      cxCat, cyCat, czCat, isCatInnerEar,
+      cxDeer, cyDeer, czDeer, isDeerInnerEar
+    };
+  });
+
+  const ANTLER_COUNT = 300;
+  const FX_COUNT = 160;
+  const antlerPts = buildAntlerPoints(ANTLER_COUNT);
+
+  const backOrder = charSphere
+    .map((sp, i) => ({ i, z: sp.z }))
+    .sort((a, b) => a.z - b.z);
+  const fxRankArr = new Int32Array(TOTAL).fill(-1);
+  const antlerRankArr = new Int32Array(TOTAL).fill(-1);
+  for (let k = 0; k < FX_COUNT; k++) fxRankArr[backOrder[k].i] = k;
+  for (let k = 0; k < ANTLER_COUNT; k++) antlerRankArr[backOrder[FX_COUNT + k].i] = k;
+
+  const pts = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const idx = r * COLS + c;
+      const u = (c / (COLS - 1)) * 2 - 1;
+      const v = (r / (ROWS - 1)) * 2 - 1;
+
+      // Distribute dots across the 3 density-matched mini-spheres (900 surface dots per sphere = 2,700)
+      // All remaining 3,900 dots form a crisp 78x50 bending spacetime gravity-well dot grid beneath the 3 spheres!
+      const bodyId = idx % 3;
+      const localIdx = Math.floor(idx / 3);
+      const isMiniSurface = localIdx < MINI_DOTS_PER_SPHERE;
+      const mp = isMiniSurface ? miniSpherePts[localIdx] : { x: 0, y: 0, z: 0 };
+      const extraIdx = Math.max(0, localIdx - MINI_DOTS_PER_SPHERE); // 0..1299 per body
+
+      const gwIdx = bodyId * 1300 + extraIdx; // 0..3899 -> 78 x 50 clean spacetime lattice!
+      const gwU = ((gwIdx % 78) / 77) * 2 - 1;
+      const gwV = (Math.floor(gwIdx / 78) / 49) * 2 - 1;
+
+      const cs = charSphere[idx];
+      pts.push({
+        u, v, r, c,
+        dist: Math.hypot(u, v),
+        sx: cs.x, sy: cs.y, sz: cs.z,
+        cxCat: cs.cxCat, cyCat: cs.cyCat, czCat: cs.czCat, isCatInnerEar: cs.isCatInnerEar,
+        cxDeer: cs.cxDeer, cyDeer: cs.cyDeer, czDeer: cs.czDeer, isDeerInnerEar: cs.isDeerInnerEar,
+        fxRank: fxRankArr[idx],
+        antlerRank: antlerRankArr[idx],
+        bodyId, isMiniSurface, lx: mp.x, ly: mp.y, lz: mp.z,
+        gwU, gwV,
+        px: u * 1.38, py: v * 1.18, pz: 0
+      });
+    }
+  }
+
+  /* ── Quiet Lake Surface Dribbles (gentle raindrop / water-dribble ripples!) ── */
+  // 6 staggered ambient quiet dribbles + 1 interactive click-dropped dribble!
+  const ambientDribbles = [
+    { baseU: -0.52, baseV: -0.22, offset: 0.00, speed: 0.19 },
+    { baseU:  0.46, baseV:  0.18, offset: 0.18, speed: 0.17 },
+    { baseU: -0.14, baseV:  0.34, offset: 0.36, speed: 0.21 },
+    { baseU:  0.22, baseV: -0.36, offset: 0.54, speed: 0.18 },
+    { baseU: -0.68, baseV:  0.28, offset: 0.72, speed: 0.16 },
+    { baseU:  0.64, baseV: -0.16, offset: 0.88, speed: 0.20 }
+  ];
+  let userDribble = { u: 0, v: 0, startT: -99 };
+
+  /* ── State Machine ── */
+  let stagePref = 'auto';      // 'auto' | 'character' | 'wave'
+  let charStyle = 'cat';       // 'cat' | 'reindeer'
+  let thinkMode = 'gemini3';   // 'gemini3' | 'threebody' | 'beacon' | 'freq' | 'lake'
+  let activeEmo = 'idle';      // 'idle' | 'excited' | 'sleepy' | 'love' | 'laughing' | 'crying' | 'surprised'
+  let isThinkingState = false;
+  let holdThinking = false;
+  let isChatting = false;
+  let isTypingLocked = false;
+  let manualEmoLock = false;
+  let typingBaseEmo = 'excited';
+  let typingSessionCount = 0;
+  let typingProgress = 0;
+  let keyBounce = 0;
+  let sentimentLabel = '';
+
+  const CHAR_CYCLE_SEC = 7.5;
+  const WAVE_CYCLE_SEC = 6.0;
+  let cycleElapsed = 0;
+  let autoShowsChar = true;
+
+  let thinkBlend = 0;
+  let charBlend = 1;
+  let headYaw = 0, headPitch = 0, headRoll = 0;
+
+  let t = 0.6;
+  let lastFrameMs = performance.now();
+  let mouseX = 0, mouseY = 0, smoothMX = 0, smoothMY = 0;
+  let beaconU = 0.12, beaconV = -0.08;
+
+  window.addEventListener('pointermove', (e) => {
+    mouseX = (e.clientX / W) * 2 - 1;
+    mouseY = (e.clientY / H) * 2 - 1;
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!isThinkingNow()) return;
+    const cu = ((e.clientX / W) * 2 - 1) * 0.9;
+    const cv = ((e.clientY / H) * 2 - 1) * 0.9;
+    if (thinkMode === 'beacon') {
+      beaconU = cu;
+      beaconV = cv;
+    } else if (thinkMode === 'lake') {
+      userDribble = { u: cu, v: cv, startT: t };
+    }
+  });
+
+  function isThinkingNow() {
+    return holdThinking || isThinkingState;
+  }
+
+  function shouldShowCharacter() {
+    if (isThinkingNow()) return false;
+    if (isTypingLocked || isChatting || manualEmoLock) return true;
+    if (stagePref === 'character') return true;
+    if (stagePref === 'wave') return false;
+    return autoShowsChar;
+  }
+
+  /* ── Evaluate Dot-Matrix Face for the 2 Animal Characters (Cute Cat, Reindeer) ── */
+  function evalFaceMatrix(p, emo, time, blinkAmt, style) {
+    const sx = p.sx, sy = p.sy, sz = p.sz;
+    const isCat = (style === 'cat');
+    const isDeer = (style === 'reindeer');
+
+    if (isCat && p.isCatInnerEar) {
+      return { rC: 255, gC: 146, bC: 186, bright: 0.72, sz: 1.24, popZ: 0.012 };
+    }
+    if (isDeer && p.isDeerInnerEar) {
+      return { rC: 255, gC: 186, bC: 142, bright: 0.72, sz: 1.22, popZ: 0.012 };
+    }
+
+    if (sz <= 0.14) return null;
+
+    const exL = -0.34, exR = 0.34;
+    const eyBase = (emo === 'excited') ? 0.03 : 0.00;
+    const isRight = sx >= 0;
+    const ex = isRight ? exR : exL;
+    const dx = sx - ex;
+    const dy = sy - eyBase;
+
+    let hitEye = false, hitGlint = false, hitMouth = false;
+    let hitNose = false, hitCheek = false, hitWhisker = false;
+    let inDarkMargin = false;
+
+    // ── CUTE KAWAII DOT-MATRIX EYES ──
+    if (emo === 'laughing') {
+      const halfW = 0.155;
+      if (Math.abs(dx) <= halfW) {
+        const yArc = (eyBase + 0.025) - Math.cos((dx / halfW) * Math.PI * 0.5) * 0.11;
+        const d = Math.abs(sy - yArc);
+        if (d <= 0.034) hitEye = true;
+        else if (d <= 0.085) inDarkMargin = true;
+      } else if (Math.hypot(dx, sy - (eyBase + 0.01)) <= 0.19) {
+        inDarkMargin = true;
+      }
+    } else if (emo === 'crying') {
+      const halfW = 0.15;
+      if (Math.abs(dx) <= halfW) {
+        const droop = (isRight ? dx : -dx) * 0.32;
+        const yArc = eyBase + droop - Math.cos((dx / halfW) * Math.PI * 0.5) * 0.042;
+        const d = Math.abs(sy - yArc);
+        if (d <= 0.034) hitEye = true;
+        else if (d <= 0.085) inDarkMargin = true;
+      } else if (Math.hypot(dx, sy - eyBase) <= 0.19) {
+        inDarkMargin = true;
+      }
+    } else if (emo === 'love') {
+      const beat = 1 + Math.pow(Math.max(0, Math.sin(time * 4.4)), 4) * 0.13;
+      const hx = dx / (0.145 * beat);
+      const hy = -(sy - eyBase) / (0.145 * beat);
+      const vHeart = Math.pow(hx * hx + hy * hy - 1, 3) - hx * hx * hy * hy * hy;
+      if (vHeart <= 0.05) hitEye = true;
+      else if (Math.hypot(dx, sy - eyBase) <= 0.21) inDarkMargin = true;
+    } else if (emo === 'surprised') {
+      const d = Math.hypot(dx, sy - eyBase);
+      if (Math.abs(d - 0.132) <= 0.031) hitEye = true;
+      else if (d <= 0.044) hitGlint = true;
+      else if (d <= 0.195) inDarkMargin = true;
+    } else if (emo === 'sleepy') {
+      const halfW = 0.15;
+      if (Math.abs(dx) <= halfW) {
+        const yArc = (eyBase + 0.01) + Math.cos((dx / halfW) * Math.PI * 0.5) * 0.065;
+        const d = Math.abs(sy - yArc);
+        if (d <= 0.034) hitEye = true;
+        else if (d <= 0.085) inDarkMargin = true;
+      } else if (Math.hypot(dx, sy - (eyBase + 0.02)) <= 0.19) {
+        inDarkMargin = true;
+      }
+    } else if (emo === 'excited') {
+      // Smooth rounded downward-facing C arcs (∩ ∩)
+      const cRad = 0.132;
+      const cCenterY = eyBase + 0.045;
+      const cd = Math.hypot(dx, sy - cCenterY);
+      if (sy <= cCenterY + 0.015 && Math.abs(cd - cRad) <= 0.034) {
+        hitEye = true;
+      } else if (sy <= cCenterY + 0.05 && cd <= cRad + 0.075) {
+        inDarkMargin = true;
+      }
+    } else {
+      const rx = 0.125;
+      const ry = Math.max(0.028, 0.138 * (1 - blinkAmt * 0.88));
+      const eNorm = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+      if (eNorm <= 1.0) {
+        const g1 = Math.hypot(dx + 0.040, dy + 0.044);
+        if (blinkAmt < 0.3 && g1 <= 0.043) hitGlint = true;
+        else hitEye = true;
+      } else if (Math.hypot(dx / (rx + 0.058), dy / (ry + 0.058)) <= 1.0) {
+        inDarkMargin = true;
+      }
+    }
+
+    // ── SPECIES NOSE ──
+    if (isCat) {
+      const ny = (emo === 'excited') ? 0.105 : 0.085;
+      if (Math.hypot(sx / 0.048, (sy - ny) / 0.032) <= 1.0) hitNose = true;
+    } else if (isDeer) {
+      const ny = (emo === 'excited') ? 0.115 : 0.095;
+      const nD = Math.hypot(sx / 0.098, (sy - ny) / 0.078);
+      if (nD <= 1.0) {
+        if (Math.hypot(sx + 0.032, sy - (ny - 0.024)) <= 0.028) hitGlint = true;
+        else hitNose = true;
+      } else if (nD <= 1.48) {
+        inDarkMargin = true;
+      }
+    }
+
+    // ── CUTE MOUTH ──
+    const mShift = isDeer ? 0.06 : 0.0;
+    if (emo === 'laughing') {
+      if (Math.abs(sx) <= 0.18) {
+        const yArc = (0.185 + mShift) + Math.cos((sx / 0.18) * Math.PI * 0.5) * 0.115;
+        const d = Math.abs(sy - yArc);
+        if (d <= 0.035) hitMouth = true;
+        else if (d <= 0.085) inDarkMargin = true;
+      }
+    } else if (emo === 'excited') {
+      if (isCat) {
+        if (Math.abs(sx) <= 0.175) {
+          const lobe = Math.abs(Math.sin((sx / 0.175) * Math.PI));
+          const yCatM = 0.175 + lobe * 0.072;
+          const d = Math.abs(sy - yCatM);
+          if (d <= 0.034) hitMouth = true;
+          else if (d <= 0.082) inDarkMargin = true;
+        }
+      } else {
+        if (Math.abs(sx) <= 0.155) {
+          const yArc = (0.185 + mShift) + Math.cos((sx / 0.155) * Math.PI * 0.5) * 0.085;
+          const d = Math.abs(sy - yArc);
+          if (d <= 0.035) hitMouth = true;
+          else if (d <= 0.082) inDarkMargin = true;
+        }
+      }
+    } else if (emo === 'crying') {
+      if (Math.abs(sx) <= 0.175) {
+        const qv = Math.sin(time * 14 + sx * 12) * 0.008;
+        const yArc = (0.28 + mShift) - Math.cos((sx / 0.175) * Math.PI * 0.5) * 0.090 + qv;
+        const d = Math.abs(sy - yArc);
+        if (d <= 0.035) hitMouth = true;
+        else if (d <= 0.082) inDarkMargin = true;
+      }
+    } else if (emo === 'surprised') {
+      const oNorm = Math.hypot(sx / 0.072, (sy - (0.22 + mShift)) / 0.098);
+      if (Math.abs(oNorm - 1.0) <= 0.34) hitMouth = true;
+      else if (oNorm <= 1.55) inDarkMargin = true;
+    } else if (emo === 'sleepy') {
+      const rB = 0.046 + Math.sin(time * 1.5) * 0.012;
+      const d = Math.hypot(sx, sy - (0.21 + mShift));
+      if (d <= rB) hitMouth = true;
+      else if (d <= rB + 0.056) inDarkMargin = true;
+    } else {
+      if (isCat) {
+        if (Math.abs(sx) <= 0.185) {
+          const lobe = Math.abs(Math.sin((sx / 0.185) * Math.PI));
+          const yCatM = 0.165 + lobe * 0.068;
+          const d = Math.abs(sy - yCatM);
+          if (d <= 0.033) hitMouth = true;
+          else if (d <= 0.080) inDarkMargin = true;
+        }
+      } else {
+        const halfW = emo === 'love' ? 0.17 : 0.148;
+        const depth = emo === 'love' ? 0.082 : 0.060;
+        if (Math.abs(sx) <= halfW) {
+          const yArc = (0.185 + mShift) + Math.cos((sx / halfW) * Math.PI * 0.5) * depth;
+          const d = Math.abs(sy - yArc);
+          if (d <= 0.035) hitMouth = true;
+          else if (d <= 0.080) inDarkMargin = true;
+        }
+      }
+    }
+
+    // ── SOFT ROSY CHEEKS & CAT WHISKERS ──
+    const chY = (emo === 'excited') ? 0.18 : 0.15;
+    const chX = 0.50;
+    const chNorm = Math.hypot((Math.abs(sx) - chX) / 0.10, (sy - chY) / 0.054);
+    if (chNorm <= 1.0 && !hitEye && !hitMouth && emo !== 'crying') hitCheek = true;
+
+    if (isCat && Math.abs(sx) >= 0.58 && Math.abs(sx) <= 0.84) {
+      const wx = Math.abs(sx) - 0.58;
+      const w1 = Math.abs(sy - (0.09 - wx * 0.12));
+      const w2 = Math.abs(sy - (0.21 + wx * 0.14));
+      if (w1 <= 0.025 || w2 <= 0.025) hitWhisker = true;
+    }
+
+    if (hitGlint) return { rC: 255, gC: 255, bC: 245, bright: 1.32, sz: 1.65, popZ: 0.034 };
+    if (hitEye) {
+      if (emo === 'love') return { rC: 255, gC: 96, bC: 148, bright: 1.18, sz: 1.48, popZ: 0.028 };
+      if (emo === 'laughing') return { rC: 255, gC: 215, bC: 112, bright: 1.18, sz: 1.50, popZ: 0.028 };
+      if (emo === 'excited') return { rC: 255, gC: 232, bC: 146, bright: 1.20, sz: 1.48, popZ: 0.028 };
+      if (emo === 'crying') return { rC: 138, gC: 212, bC: 255, bright: 1.15, sz: 1.46, popZ: 0.026 };
+      if (emo === 'sleepy') return { rC: 175, gC: 196, bC: 240, bright: 0.98, sz: 1.38, popZ: 0.022 };
+      return { rC: 185, gC: 228, bC: 255, bright: 1.10, sz: 1.42, popZ: 0.026 };
+    }
+    if (hitNose) {
+      if (isDeer) {
+        const pulseN = 1.0 + Math.sin(time * 3.2) * 0.14;
+        return { rC: 255, gC: 72, bC: 88, bright: 1.18 * pulseN, sz: 1.50, popZ: 0.038 };
+      }
+      return { rC: 255, gC: 142, bC: 180, bright: 1.08, sz: 1.40, popZ: 0.028 };
+    }
+    if (hitMouth) {
+      if (emo === 'love') return { rC: 255, gC: 128, bC: 170, bright: 1.12, sz: 1.42, popZ: 0.024 };
+      if (emo === 'laughing') return { rC: 255, gC: 205, bC: 108, bright: 1.15, sz: 1.44, popZ: 0.024 };
+      if (emo === 'excited') return { rC: 255, gC: 162, bC: 192, bright: 1.12, sz: 1.42, popZ: 0.024 };
+      if (emo === 'crying') return { rC: 126, gC: 196, bC: 255, bright: 1.08, sz: 1.40, popZ: 0.022 };
+      if (emo === 'surprised') return { rC: 238, gC: 248, bC: 255, bright: 1.12, sz: 1.40, popZ: 0.022 };
+      if (emo === 'sleepy') return { rC: 165, gC: 188, bC: 232, bright: 0.90, sz: 1.34, popZ: 0.018 };
+      if (isDeer) return { rC: 255, gC: 196, bC: 148, bright: 1.04, sz: 1.38, popZ: 0.022 };
+      return { rC: 255, gC: 168, bC: 198, bright: 1.06, sz: 1.40, popZ: 0.022 };
+    }
+    if (hitCheek) {
+      const strong = (emo === 'excited' || emo === 'laughing' || emo === 'love');
+      return { rC: 255, gC: 128, bC: 168, bright: strong ? 0.82 : 0.52, sz: strong ? 1.28 : 1.16, popZ: 0.014 };
+    }
+    if (hitWhisker) {
+      return { rC: 165, gC: 205, bC: 250, bright: 0.62, sz: 1.18, popZ: 0.014 };
+    }
+    if (inDarkMargin) {
+      return { rC: 18, gC: 28, bC: 50, bright: 0.032, sz: 0.78, popZ: -0.008 };
+    }
+    return null;
+  }
+
+  /* ── Spaced-Dot Emotion FX (160 dots peeled from hidden back pole) ── */
+  function evalBackFxDot(fxRank, emo, time, bounce) {
+    if (emo === 'crying') {
+      if (fxRank >= 44) return null;
+      const isR = fxRank % 2 === 0;
+      const lane = Math.floor(fxRank / 2);
+      const stream = ((lane / 22) + time * 0.44 + (isR ? 0.25 : 0)) % 1;
+      const colJitter = ((lane % 3) - 1) * 0.024;
+      return {
+        x: (isR ? 0.165 : -0.165) + colJitter + Math.sin(stream * 8 + lane) * 0.008,
+        y: 0.05 + stream * 0.42,
+        z: 0.36,
+        rC: 115, gC: 208, bC: 255,
+        bright: Math.sin(stream * Math.PI) * 1.08,
+        sz: 1.48 * (1 - stream * 0.25)
+      };
+    }
+    if (emo === 'laughing') {
+      if (fxRank >= 48) return null;
+      const sp = (fxRank / 48 + time * 0.48) % 1;
+      const side = fxRank % 2 === 0 ? 1 : -1;
+      const ang = (side > 0 ? -0.25 : Math.PI + 0.25) + ((fxRank * 0.618) % 1 - 0.5) * 1.15;
+      const dist = 0.50 + sp * 0.22;
+      return {
+        x: Math.cos(ang) * dist,
+        y: Math.sin(ang) * dist - 0.12 - sp * 0.08,
+        z: 0.16,
+        rC: 255, gC: 215, bC: 112,
+        bright: Math.sin(sp * Math.PI) * 1.05,
+        sz: 1.42
+      };
+    }
+    if (emo === 'excited') {
+      if (fxRank >= 28) return null;
+      const sp = (fxRank / 28 + time * 0.40) % 1;
+      const ang = -Math.PI * 0.5 + (((fxRank * 1.618) % 1) - 0.5) * 1.4;
+      const dist = 0.54 + sp * (0.14 + bounce * 0.12);
+      return {
+        x: Math.cos(ang) * dist,
+        y: Math.sin(ang) * dist - 0.08,
+        z: 0.12,
+        rC: 255, gC: 224, bC: 132,
+        bright: Math.sin(sp * Math.PI) * (0.55 + bounce * 0.55),
+        sz: 1.32 + bounce * 0.35
+      };
+    }
+    if (emo === 'sleepy') {
+      if (fxRank >= 54) return null;
+      const zGroup = Math.floor(fxRank / 18);
+      const zDot = fxRank % 18;
+      const drift = (time * 0.20 + zGroup * 0.33) % 1;
+      const zx0 = 0.46 + drift * 0.24;
+      const zy0 = -0.16 - drift * 0.34;
+      const zSize = 0.06 + drift * 0.055;
+      let lx = 0, ly = 0;
+      if (zDot < 6) { const s = zDot / 5; lx = (s - 0.5) * zSize; ly = -zSize * 0.5; }
+      else if (zDot < 12) { const s = (zDot - 6) / 5; lx = (0.5 - s) * zSize; ly = (s - 0.5) * zSize; }
+      else { const s = (zDot - 12) / 5; lx = (s - 0.5) * zSize; ly = zSize * 0.5; }
+      return {
+        x: zx0 + lx,
+        y: zy0 + ly,
+        z: 0.22,
+        rC: 175, gC: 204, bC: 255,
+        bright: Math.sin(drift * Math.PI) * 1.05,
+        sz: 1.36
+      };
+    }
+    if (emo === 'surprised') {
+      if (fxRank >= 18) return null;
+      const pop = Math.sin(time * 6.5) * 0.014;
+      if (fxRank < 14) {
+        const s = fxRank / 13;
+        return { x: 0.56, y: -0.34 + s * 0.20 + pop, z: 0.20, rC: 245, gC: 252, bC: 255, bright: 1.12, sz: 1.52 };
+      }
+      const a = ((fxRank - 14) / 4) * Math.PI * 2;
+      return { x: 0.56 + Math.cos(a) * 0.012, y: -0.08 + Math.sin(a) * 0.012 + pop, z: 0.20, rC: 112, gC: 245, bC: 215, bright: 1.15, sz: 1.52 };
+    }
+    return null;
+  }
+
+  /* ── Fast, Lively 3-Body Figure-8 Choreography ── */
+  function threeBodyPos(bodyId, time) {
+    const phase = time * 2.40 + bodyId * ((Math.PI * 2) / 3);
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+    const denom = 1 + s * s * 0.65;
+    const lx = (0.86 * c) / denom;
+    const ly = (0.62 * s * c) / denom;
+    const lz = Math.sin(phase * 1.5 + bodyId) * 0.42;
+    const prec = time * 0.55;
+    const cp = Math.cos(prec), sp = Math.sin(prec);
+    return {
+      x: lx * cp - lz * sp,
+      y: ly * 0.92 - 0.04,
+      z: lx * sp + lz * cp
+    };
+  }
+
+  /* ── Character-Head-Matched Soft Sphere Shading (slightly lighter twilight-blue glow!) ── */
+  function shadeCharacterMatchedSphere(nx, ny, nz, bId, pulse, time) {
+    const frontSoft = Math.max(0, nz);
+    const softKey = Math.max(0, nx * -0.25 + ny * -0.30 + nz * 0.92);
+    const diffuse = Math.pow(frontSoft, 1.05) * (0.68 + pulse * 0.26) + Math.pow(softKey, 2.0) * (0.34 + pulse * 0.16);
+    const backGhost = (nz < 0) ? 0.11 : 0.075;
+    const te = backGhost + diffuse;
+    const tSz = 1.00 + frontSoft * 0.32 + pulse * frontSoft * 0.14;
+
+    // Slightly lighter, crisper twilight-blue tones matching the Character Head material
+    let tr, tg, tb;
+    if (bId === 0) {
+      tr = 122 + pulse * 28;
+      tg = 188 + pulse * 26;
+      tb = 250 + pulse * 5;
+    } else if (bId === 1) {
+      tr = 114 + pulse * 26;
+      tg = 216 + pulse * 24;
+      tb = 246 + pulse * 9;
+    } else {
+      tr = 152 + pulse * 28;
+      tg = 178 + pulse * 26;
+      tb = 252 + pulse * 3;
+    }
+    return { tr, tg, tb, te, tSz };
+  }
+
+  function render(nowMs) {
+    const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
+    lastFrameMs = nowMs;
+
+    const canAutoCycle = (stagePref === 'auto') && !isThinkingNow() && !isTypingLocked && !isChatting && !manualEmoLock;
+    if (canAutoCycle && !reduceMotion) {
+      cycleElapsed += dtSec;
+      const limit = autoShowsChar ? CHAR_CYCLE_SEC : WAVE_CYCLE_SEC;
+      if (cycleElapsed >= limit) {
+        cycleElapsed = 0;
+        autoShowsChar = !autoShowsChar;
+        syncBadgeOnly();
+      }
+    }
+
+    const thinkingNow = isThinkingNow();
+    const showingChar = shouldShowCharacter();
+
+    const targetThink = thinkingNow ? 1 : 0;
+    const targetChar = showingChar ? 1 : 0;
+
+    thinkBlend += (targetThink - thinkBlend) * 0.28;
+    charBlend += (targetChar - charBlend) * 0.28;
+    smoothMX += (mouseX - smoothMX) * 0.06;
+    smoothMY += (mouseY - smoothMY) * 0.06;
+    keyBounce *= 0.88;
+
+    const dt = reduceMotion ? 0 : 0.012;
+    t += dt;
+
+    const blinkPeriod = (activeEmo === 'excited') ? 3.2 : 4.6;
+    const blinkCycle = t % blinkPeriod;
+    const blinkAmt = (blinkCycle > blinkPeriod - 0.17)
+      ? Math.sin(((blinkCycle - (blinkPeriod - 0.17)) / 0.17) * Math.PI)
+      : 0;
+
+    // 3D Head Rotation (pitches gently down toward input while typing!)
+    let tgtYaw = smoothMX * 0.34;
+    let tgtPitch = -smoothMY * 0.24;
+    let tgtRoll = Math.sin(t * 1.0) * 0.03;
+
+    if (isTypingLocked && (activeEmo === 'excited' || activeEmo === 'sleepy')) {
+      tgtPitch = (activeEmo === 'excited') ? (-0.34 - keyBounce * 0.06) : -0.26;
+      tgtYaw = (typingProgress - 0.5) * 0.40 + smoothMX * 0.08;
+      tgtRoll = (activeEmo === 'excited') ? Math.sin(t * 3.4) * 0.05 : Math.sin(t * 0.9) * 0.04;
+    } else if (activeEmo === 'excited') {
+      tgtPitch = -0.32;
+      tgtRoll = Math.sin(t * 3.0) * 0.05;
+    } else if (activeEmo === 'laughing') {
+      tgtPitch = 0.06 + Math.sin(t * 9.5) * 0.05;
+      tgtRoll = Math.sin(t * 5.0) * 0.085;
+    } else if (activeEmo === 'crying') {
+      tgtPitch = -0.16;
+      tgtRoll = Math.sin(t * 7.5) * 0.035;
+    } else if (activeEmo === 'love') {
+      tgtRoll = Math.sin(t * 2.2) * 0.095;
+    } else if (activeEmo === 'sleepy') {
+      tgtPitch = -0.20 + Math.sin(t * 0.9) * 0.05;
+    }
+
+    headYaw += (tgtYaw - headYaw) * 0.095;
+    headPitch += (tgtPitch - headPitch) * 0.095;
+    headRoll += (tgtRoll - headRoll) * 0.095;
+
+    const hyC = Math.cos(headYaw), hyS = Math.sin(headYaw);
+    const hpC = Math.cos(headPitch), hpS = Math.sin(headPitch);
+    const hrC = Math.cos(headRoll), hrS = Math.sin(headRoll);
+
+    const styleScaleMul = (charStyle === 'reindeer') ? 0.88 : 1.0;
+    const charScale = (isChatting ? 0.24 : 0.42) * styleScaleMul;
+    const charCenterY = isChatting ? -0.58 : (charStyle === 'reindeer' ? -0.10 : -0.17);
+    let charBobY = Math.sin(t * 1.9) * 0.020;
+    let sxMul = 1.02, syMul = 0.98, szMul = 0.96;
+
+    if (activeEmo === 'excited') {
+      const eager = Math.sin(t * 5.6);
+      charBobY = 0.035 - Math.abs(eager) * 0.022 - keyBounce * 0.042;
+      sxMul = 1.05 + keyBounce * 0.045;
+      syMul = 0.97 - keyBounce * 0.035;
+    } else if (activeEmo === 'laughing') {
+      const b = Math.sin(t * 10.0);
+      charBobY = -Math.abs(b) * 0.050;
+      sxMul = 1.05 + b * 0.05;
+      syMul = 0.96 - b * 0.05;
+    } else if (activeEmo === 'crying') {
+      charBobY = 0.035 + Math.sin(t * 9.5) * 0.010;
+      sxMul = 0.98; syMul = 1.02;
+    } else if (activeEmo === 'surprised') {
+      charBobY = -0.045;
+      sxMul = 1.07; syMul = 1.07;
+    } else if (activeEmo === 'sleepy') {
+      charBobY = 0.035 + Math.sin(t * 1.0) * 0.024;
+      sxMul = 1.05; syMul = 0.94;
+    }
+
+    ctx.fillStyle = '#030407';
+    ctx.fillRect(0, 0, W, H);
+
+    const cx = W * 0.5, cy = H * 0.5;
+    const camRotY = smoothMX * 0.11 * (1 - charBlend * 0.78);
+    const camRotX = smoothMY * 0.07 * (1 - charBlend * 0.78);
+    const cosY = Math.cos(camRotY), sinY = Math.sin(camRotY);
+    const cosX = Math.cos(camRotX), sinX = Math.sin(camRotX);
+
+    let sphereCenters = null, spherePulses = null;
+    if (thinkMode === 'gemini3') {
+      const breatheR = 0.44 + Math.sin(t * 4.8) * 0.085;
+      sphereCenters = [0, 1, 2].map((bId) => {
+        const ang = t * 4.6 + Math.sin(t * 4.6) * 0.24 + bId * ((Math.PI * 2) / 3);
+        return {
+          x: Math.cos(ang) * breatheR,
+          y: Math.sin(ang) * breatheR * 0.34 - 0.10,
+          z: Math.sin(ang) * breatheR * 0.86
+        };
+      });
+      spherePulses = [0, 1, 2].map((bId) =>
+        Math.pow(0.5 + 0.5 * Math.sin(t * 7.2 - bId * ((Math.PI * 2) / 3)), 2)
+      );
+    } else if (thinkMode === 'threebody') {
+      sphereCenters = [threeBodyPos(0, t), threeBodyPos(1, t), threeBodyPos(2, t)];
+      spherePulses = sphereCenters.map((c) =>
+        0.28 + Math.exp(-(c.x * c.x + c.y * c.y) * 2.4) * 0.65
+      );
+    }
+
+    // Precompute active lake dribble rings for this frame!
+    let lakeDrops = null;
+    if (thinkMode === 'lake' && thinkBlend > 0.003) {
+      lakeDrops = ambientDribbles.map((d, k) => {
+        const raw = t * d.speed + d.offset;
+        const cycle = Math.floor(raw);
+        const life = raw - cycle; // 0..1
+        // Gently shift each dribble spot on every new drop cycle so the quiet lake feels naturally alive
+        const du = d.baseU + Math.sin(cycle * 2.3 + k * 1.7) * 0.22;
+        const dv = d.baseV + Math.cos(cycle * 1.9 + k * 2.1) * 0.20;
+        return { u: du, v: dv, life };
+      });
+      const uAge = (t - userDribble.startT) * 0.26;
+      if (uAge >= 0 && uAge < 1.0) {
+        lakeDrops.push({ u: userDribble.u, v: userDribble.v, life: uAge });
+      }
+    }
+
+    const thinkCenterY = isChatting ? -0.32 : -0.18;
+
+    for (let i = 0; i < TOTAL; i++) {
+      const p = pts[i];
+
+      // ── 1) FLYING DOTS WAVE ──
+      const waveA = Math.sin(p.u * 2.5 + p.v * 1.8 + t * 0.72);
+      const waveB = Math.cos(p.u * 1.9 - p.v * 2.6 - t * 0.56);
+      const ribbonBend = Math.sin((p.u * 1.5 - p.v * 1.1) * 1.6 + t * 0.42);
+      const cursorLift = Math.exp(-((p.u - smoothMX * 0.85) ** 2 + (p.v - smoothMY * 0.85) ** 2) * 5.0) * 0.28;
+
+      let targetX = p.u * 1.38 + waveB * 0.15 + ribbonBend * 0.10;
+      let targetY = p.v * 1.18 + waveA * 0.18 - ribbonBend * 0.09;
+      let targetZ = (waveA * 0.44 + waveB * 0.38 + cursorLift) * 0.88;
+
+      const waveCrest = Math.pow(0.5 + 0.5 * (waveA * 0.55 + waveB * 0.45), 1.25);
+      let energy = 0.16 + waveCrest * 0.92 + cursorLift * 0.85;
+
+      const spec = p.u * 2.1 - p.v * 1.7 + targetZ * 1.8 + t * 0.38;
+      let rCol = 82 + Math.sin(spec + 2.3) * 74 + energy * 56;
+      let gCol = 138 + Math.sin(spec + 0.4) * 82 + energy * 68;
+      let bCol = 224 + Math.cos(spec - 0.3) * 31;
+      let sizeMul = 1.05 + waveCrest * 0.28;
+
+      let isUniformSpace = Math.max(charBlend, thinkBlend);
+
+      // ── 2) UNIFIED 3D DOT-MATRIX ANIMAL CHARACTER (Cute Cat / Reindeer) ──
+      if (charBlend > 0.003) {
+        let chX, chY, chZ, chR, chG, chB, chE, chSz;
+
+        const fx = (p.fxRank >= 0) ? evalBackFxDot(p.fxRank, activeEmo, t, keyBounce) : null;
+        if (fx) {
+          chX = fx.x * (charScale / 0.42);
+          chY = fx.y * (charScale / 0.42) + charCenterY + charBobY;
+          chZ = fx.z * (charScale / 0.42);
+          chR = fx.rC; chG = fx.gC; chB = fx.bC;
+          chE = fx.bright; chSz = fx.sz;
+        } else if (charStyle === 'reindeer' && p.antlerRank >= 0 && p.antlerRank < ANTLER_COUNT) {
+          const ap = antlerPts[p.antlerRank];
+          const rx0 = ap.x * hrC - ap.y * hrS;
+          const ry0 = ap.x * hrS + ap.y * hrC;
+          const ry1 = ry0 * hpC - ap.z * hpS;
+          const rz1 = ry0 * hpS + ap.z * hpC;
+          const rx2 = rx0 * hyC + rz1 * hyS;
+          const rz2 = -rx0 * hyS + rz1 * hyC;
+
+          chX = rx2 * charScale;
+          chY = ry1 * charScale + charCenterY + charBobY;
+          chZ = rz2 * charScale;
+          const tipGlow = Math.max(0, (-ap.y - 0.80) / 0.65);
+          chR = 232 + tipGlow * 23;
+          chG = 186 + tipGlow * 34;
+          chB = 128 + tipGlow * 38;
+          chE = 0.56 + tipGlow * 0.42;
+          chSz = 1.18 + tipGlow * 0.22;
+        } else {
+          const feat = evalFaceMatrix(p, activeEmo, t, blinkAmt, charStyle);
+          const pop = feat ? feat.popZ : 0;
+
+          let bx0, by0, bz0;
+          if (charStyle === 'reindeer') { bx0 = p.cxDeer; by0 = p.cyDeer; bz0 = p.czDeer; }
+          else { bx0 = p.cxCat; by0 = p.cyCat; bz0 = p.czCat; }
+
+          const breath = 1.0 + Math.sin(t * 2.0 + p.sy * 1.4) * 0.011;
+          const lx0 = bx0 * (1 + pop) * sxMul * breath;
+          const ly0 = by0 * (1 + pop) * syMul * breath;
+          const lz0 = bz0 * (1 + pop) * szMul * breath;
+
+          const rx0 = lx0 * hrC - ly0 * hrS;
+          const ry0 = lx0 * hrS + ly0 * hrC;
+          const ry1 = ry0 * hpC - lz0 * hpS;
+          const rz1 = ry0 * hpS + lz0 * hpC;
+          const rx2 = rx0 * hyC + rz1 * hyS;
+          const rz2 = -rx0 * hyS + rz1 * hyC;
+
+          chX = rx2 * charScale;
+          chY = ry1 * charScale + charCenterY + charBobY;
+          chZ = rz2 * charScale;
+
+          if (feat) {
+            chR = feat.rC; chG = feat.gC; chB = feat.bC;
+            chE = feat.bright; chSz = feat.sz;
+          } else {
+            const frontSoft = Math.max(0, rz2);
+            const diffuse = Math.pow(frontSoft, 1.10) * 0.56;
+            const backGhost = (rz2 < 0) ? (Math.abs(p.sx) < 0.55 && Math.abs(p.sy - 0.06) < 0.45 ? 0.025 : 0.095) : 0.05;
+            chE = backGhost + diffuse;
+            chSz = 0.92 + frontSoft * 0.28;
+
+            if (charStyle === 'reindeer') { chR = 196; chG = 148; chB = 112; }
+            else if (activeEmo === 'love') { chR = 185; chG = 114; chB = 188; }
+            else if (activeEmo === 'laughing') { chR = 132; chG = 188; chB = 224; }
+            else if (activeEmo === 'excited') { chR = 112; chG = 184; chB = 248; }
+            else if (activeEmo === 'crying') { chR = 76; chG = 136; chB = 228; }
+            else if (activeEmo === 'sleepy') { chR = 104; chG = 132; chB = 205; }
+            else { chR = 96; chG = 166; chB = 242; }
+          }
+        }
+
+        targetX = targetX * (1 - charBlend) + chX * charBlend;
+        targetY = targetY * (1 - charBlend) + chY * charBlend;
+        targetZ = targetZ * (1 - charBlend) + chZ * charBlend;
+        rCol = rCol * (1 - charBlend) + chR * charBlend;
+        gCol = gCol * (1 - charBlend) + chG * charBlend;
+        bCol = bCol * (1 - charBlend) + chB * charBlend;
+        energy = energy * (1 - charBlend) + chE * charBlend;
+        sizeMul = sizeMul * (1 - charBlend) + chSz * charBlend;
+      }
+
+      // ── 3) SLOW, SERENE THINKING ANIMATIONS ──
+      if (thinkBlend > 0.003) {
+        let tx = targetX, ty = targetY, tz = targetZ, te = 0.75;
+        let tr = rCol, tg = gCol, tb = bCol, tSz = 1.0;
+
+        if (thinkMode === 'gemini3' || thinkMode === 'threebody') {
+          // 1) GEMINI 3 DOTS & 2) 3-BODY SPHERES —
+          //    3 character-matched airy dot spheres gliding above a lush 78x50 bending spacetime gravity-well dot grid!
+          //    (Zero comet tails — pure sculptural 3D physics!)
+          const bId = p.bodyId;
+          const cPos = sphereCenters[bId];
+          const pulse = spherePulses[bId];
+          const sphereR = thinkMode === 'gemini3' ? (0.150 + pulse * 0.014) : 0.152;
+
+          if (p.isMiniSurface) {
+            // Exact character-head dot density & soft twilight-blue shading!
+            const spA = t * (thinkMode === 'gemini3' ? (0.40 + bId * 0.06) : (0.42 - bId * 0.06));
+            const cs = Math.cos(spA), ss = Math.sin(spA);
+            const nx = p.lx * cs - p.lz * ss;
+            const ny = p.ly;
+            const nz = p.lx * ss + p.lz * cs;
+
+            tx = cPos.x + nx * sphereR;
+            ty = cPos.y + thinkCenterY + ny * sphereR;
+            tz = cPos.z + nz * sphereR;
+
+            const sh = shadeCharacterMatchedSphere(nx, ny, nz, bId, pulse, t);
+            tr = sh.tr; tg = sh.tg; tb = sh.tb; te = sh.te; tSz = sh.tSz;
+          } else {
+            // 3,900-dot (78x50) bending 3D Einstein spacetime gravity-well fabric hovering cleanly below the 3 spheres!
+            const gx = p.gwU * 1.48;
+            const gz = p.gwV * 1.24;
+            let wellDip = 0;
+            let wellGlow = 0;
+            for (let k = 0; k < 3; k++) {
+              const bp = sphereCenters[k];
+              const d2 = (gx - bp.x) ** 2 + (gz - bp.z) ** 2;
+              const pull = 0.105 / (d2 + 0.13);
+              wellDip += pull;
+              // Glow intensifies under whichever sphere is currently pulsing / crossing close!
+              wellGlow += pull * (0.72 + spherePulses[k] * 0.65);
+            }
+            // Smooth funnel indentation right underneath each orbiting sphere
+            const gy = 0.28 + Math.min(0.46, wellDip * 0.36);
+            const pitchG = 0.30;
+            const cp = Math.cos(pitchG), sp = Math.sin(pitchG);
+            tx = gx;
+            ty = (gy * cp - gz * sp) + thinkCenterY * 0.40;
+            tz = gy * sp + gz * cp;
+
+            const edgeFade = Math.max(0, 1 - Math.pow(Math.hypot(p.gwU, p.gwV) * 0.78, 2.3));
+            const glowAmt = Math.min(1.15, wellGlow * 0.78);
+            te = (0.14 + glowAmt * 0.62) * edgeFade;
+            tr = 74 + glowAmt * 98;
+            tg = 146 + glowAmt * 92;
+            tb = 238 + Math.min(17, glowAmt * 17);
+            tSz = 0.76 + glowAmt * 0.56;
+          }
+        } else if (thinkMode === 'beacon') {
+          const su = p.u * 1.45;
+          const sv = p.v * 1.28;
+          const dBeacon = Math.hypot(p.u - beaconU, p.v - beaconV);
+          const ringWave = Math.sin(dBeacon * 20.0 - t * 3.1) * Math.exp(-dBeacon * 1.32);
+          const beaconCore = Math.exp(-dBeacon * dBeacon * 55.0);
+          const liftY = -ringWave * 0.24 - beaconCore * (0.06 + Math.sin(t * 3.1) * 0.03);
+
+          const pitch = 0.96;
+          const cp = Math.cos(pitch), sp = Math.sin(pitch);
+          tx = su;
+          ty = (liftY * cp - sv * sp) * 0.95 + 0.02;
+          tz = liftY * sp + sv * cp;
+
+          const crest = Math.max(0, ringWave) * 1.35;
+          te = 0.16 + crest * 0.85 + beaconCore * 1.1;
+          tr = 74 + crest * 115 + beaconCore * 180;
+          tg = 152 + crest * 98 + beaconCore * 100;
+          tb = 240 + beaconCore * 15;
+          tSz = 1.0 + crest * 0.6 + beaconCore * 1.1;
+          isUniformSpace = isUniformSpace * (1 - thinkBlend);
+        } else if (thinkMode === 'freq') {
+          const bandCount = 22;
+          const bandId = p.r % bandCount;
+          const bandNorm = (bandId / (bandCount - 1)) * 2 - 1;
+          const subDot = (p.c + Math.floor(p.r / bandCount) * COLS) / (COLS * 3);
+          const xNorm = subDot * 2 - 1;
+
+          const env = Math.exp(-xNorm * xNorm * 1.85);
+          const f1 = Math.sin(xNorm * 8.5 - t * 1.85 + bandId * 0.42) * 0.24;
+          const f2 = Math.cos(xNorm * 16.0 + t * 2.45 - bandId * 0.35) * 0.11;
+          const f3 = Math.sin(xNorm * 25.0 - t * 3.20 + bandId * 0.65) * 0.045;
+          const amp = (f1 + f2 + f3) * env;
+
+          const yRaw = amp;
+          const zRaw = bandNorm * 0.92;
+          const pitch = 0.48;
+          tx = xNorm * 1.48;
+          ty = yRaw * Math.cos(pitch) - zRaw * Math.sin(pitch) + thinkCenterY * 0.45;
+          tz = yRaw * Math.sin(pitch) + zRaw * Math.cos(pitch);
+
+          const peak = Math.min(1, Math.abs(amp) * 3.4);
+          te = (0.24 + peak * 0.82) * (0.45 + env * 0.65);
+          tr = 88 + peak * 135 + Math.sin(bandNorm * 2.5 + t * 0.4) * 35;
+          tg = 158 + peak * 90;
+          tb = 250 - peak * 25;
+          tSz = 1.0 + peak * 0.55;
+          isUniformSpace = isUniformSpace * (1 - thinkBlend);
+        } else if (thinkMode === 'lake') {
+          // 5) LAKE SURFACE — True low-angle shoreline / eye-level view looking across a quiet flat horizon lake!
+          const distFrac = (1 - p.v) * 0.5;
+          const zWater = 1.22 - Math.pow(distFrac, 1.48) * 5.25;
+          const xSpan = 1.42 + Math.pow(distFrac, 1.35) * 3.90;
+          const wx = p.u * xSpan;
+
+          const calm1 = Math.sin(wx * 2.1 + zWater * 2.8 + t * 0.72) * 0.028;
+          const calm2 = Math.cos(wx * 3.6 - zWater * 4.2 - t * 0.55) * 0.015;
+          const calm3 = Math.sin(wx * 6.5 + zWater * 7.0 + t * 0.95) * 0.007;
+
+          let dribbleY = 0;
+          let dribbleGlow = 0;
+          for (let d = 0; d < lakeDrops.length; d++) {
+            const dr = lakeDrops[d];
+            const drDistFrac = (1 - dr.v) * 0.5;
+            const drZ = 1.10 - Math.pow(drDistFrac, 1.35) * 3.60;
+            const drX = dr.u * (1.20 + drDistFrac * 2.10);
+            const dist = Math.hypot(wx - drX, zWater - drZ);
+            const frontR = dr.life * 1.02;
+            const ringDist = Math.abs(dist - frontR);
+            const fade = Math.sin(dr.life * Math.PI) * Math.exp(-dist * 1.65);
+            const ringEnv = Math.exp(-(ringDist * ringDist) * 32.0);
+            const ripple = Math.sin((dist - frontR) * 24.0) * ringEnv * fade;
+            const splashLife = dr.life < 0.25 ? Math.sin((dr.life / 0.25) * Math.PI) : 0;
+            const splashPeak = splashLife * Math.exp(-dist * dist * 135.0) * 0.16;
+            dribbleY += ripple * 0.072 + splashPeak;
+            dribbleGlow += (Math.max(0, Math.cos((dist - frontR) * 24.0)) * ringEnv * fade * 1.45) + splashPeak * 7.5;
+          }
+
+          const waterH = calm1 + calm2 + calm3 + dribbleY;
+          tx = wx;
+          ty = (0.34 - waterH) + zWater * 0.21;
+          tz = zWater;
+
+          const moonBeam = Math.exp(-((p.u - 0.02) ** 2) * 4.2) * (0.36 + distFrac * 0.42);
+          const waveGlint = Math.max(0, (calm1 + calm2) * 16.0) * (0.55 + moonBeam * 2.4);
+          const horizonMist = Math.max(0.28, 1.0 - Math.pow(distFrac, 1.8) * 0.58);
+
+          te = (0.28 + moonBeam * 0.62 + waveGlint * 0.72 + dribbleGlow * 1.35) * horizonMist;
+          tr = 74 + waveGlint * 76 + dribbleGlow * 158 + moonBeam * 102;
+          tg = 152 + waveGlint * 80 + dribbleGlow * 108 + moonBeam * 86;
+          tb = 236 + dribbleGlow * 19 + moonBeam * 19;
+          tSz = (1.02 + waveGlint * 0.34 + dribbleGlow * 0.85) * (1.06 - distFrac * 0.28);
+          isUniformSpace = isUniformSpace * (1 - thinkBlend);
+        }
+
+        targetX = targetX * (1 - thinkBlend) + tx * thinkBlend;
+        targetY = targetY * (1 - thinkBlend) + ty * thinkBlend;
+        targetZ = targetZ * (1 - thinkBlend) + tz * thinkBlend;
+        energy = energy * (1 - thinkBlend) + te * thinkBlend;
+        rCol = rCol * (1 - thinkBlend) + tr * thinkBlend;
+        gCol = gCol * (1 - thinkBlend) + tg * thinkBlend;
+        bCol = bCol * (1 - thinkBlend) + tb * thinkBlend;
+        sizeMul = sizeMul * (1 - thinkBlend) + tSz * thinkBlend;
+      }
+
+      const lerpRate = reduceMotion ? 1.0 : ((thinkingNow && thinkBlend > 0.88) ? 0.88 : ((thinkingNow && thinkBlend > 0.65) ? 0.65 : 0.42));
+      p.px += (targetX - p.px) * lerpRate;
+      p.py += (targetY - p.py) * lerpRate;
+      p.pz += (targetZ - p.pz) * lerpRate;
+
+      // Skip dots that have faded cleanly to zero (keeps mini-spheres at exact character-head density!)
+      if (energy < 0.015) continue;
+
+      const x1 = p.px * cosY - p.pz * sinY;
+      const z1 = p.px * sinY + p.pz * cosY;
+      const y2 = p.py * cosX - z1 * sinX;
+      const z2 = p.py * sinX + z1 * cosX;
+
+      const depth = 2.45 - z2;
+      if (depth < 0.28) continue;
+      const proj = 2.05 / depth;
+
+      const objScale = Math.min(W, H) * 0.48;
+      const scaleX = (W * 0.44) * (1 - isUniformSpace) + objScale * isUniformSpace;
+      const scaleY = (H * 0.46) * (1 - isUniformSpace) + objScale * isUniformSpace;
+
+      const sx = cx + x1 * scaleX * proj;
+      const sy = cy + y2 * scaleY * proj;
+      if (sx < -8 || sx > W + 8 || sy < -8 || sy > H + 8) continue;
+
+      const crest = Math.max(0, Math.min(1.35, energy));
+      const alpha = Math.min(0.99, Math.max(0.02, crest * 0.92 * (1.24 - depth * 0.16)));
+      const dotSize = Math.max(1.15, (1.05 + crest * 1.15) * sizeMul * (proj * 0.82));
+
+      ctx.fillStyle = `rgba(${Math.min(255, Math.round(rCol))},${Math.min(255, Math.round(gCol))},${Math.min(255, Math.round(bCol))},${alpha.toFixed(2)})`;
+      ctx.fillRect(sx - dotSize * 0.5, sy - dotSize * 0.5, dotSize, dotSize);
+    }
+
+    if (!reduceMotion) requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     LIVE SENTIMENT ANALYZER
+     ═══════════════════════════════════════════════════════════════════════ */
+  function detectSentiment(text) {
+    const s = text.toLowerCase();
+    if (/(haha|hehe|lol|lmao|rofl|funny|joke|hilarious|😂|🤣|😄)/.test(s)) {
+      return { emo: 'laughing', tag: 'funny sentiment' };
+    }
+    if (/(hate|terrible|awful|horrible|ugly|worst|bad|sucks|trash|stupid|broken|boring|annoying|disappoint|sad|cry|outage|3\s*a\.?m|pager|fail|crash|😢|😭|😡|👎)/.test(s)) {
+      return { emo: 'crying', tag: 'negative sentiment' };
+    }
+    if (/(love|amazing|awesome|great|cute|adorable|sweet|nice|good|best|brilliant|impressive|beautiful|fantastic|wonderful|clean|cool|thank|thanks|hire|appreciate|❤️|😍|🔥|✨)/.test(s)) {
+      return { emo: 'love', tag: 'positive sentiment' };
+    }
+    if (/(whoa|woah|omg|insane|crazy|unbelievable|no way|mind.?blown|\?!|🤯|😮)/.test(s)) {
+      return { emo: 'surprised', tag: 'surprised sentiment' };
+    }
+    return null;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     CONTROLS, AUTO-CYCLE, KEYBOARD REACTION & GROUNDED LOC PHAN CHAT
+     ═══════════════════════════════════════════════════════════════════════ */
+  const thinkLabels = {
+    gemini3: 'Gemini 3 Dots',
+    threebody: '3-Body Spheres',
+    beacon: 'Beacon Surface',
+    freq: '3D Frequency Waves',
+    lake: 'Lake Surface'
+  };
+  const charLabels = {
+    cat: 'cute cat',
+    reindeer: 'reindeer'
+  };
+  const badgeEl = document.getElementById('statusBadge');
+  const autoCycleBtn = document.getElementById('autoCycleBtn');
+  const holdBtn = document.getElementById('holdThinkBtn');
+  const trayBtn = document.getElementById('toggleTrayBtn');
+
+  function syncBadgeOnly() {
+    const thinking = isThinkingNow();
+    const showingChar = shouldShowCharacter();
+    const charName = charLabels[charStyle] || 'cute cat';
+    if (thinking) {
+      const hint = thinkMode === 'beacon'
+        ? ' (click surface to move beacon)'
+        : (thinkMode === 'lake' ? ' (click water to drop a dribble)' : '');
+      badgeEl.textContent = `thinking · ${thinkLabels[thinkMode]}${hint}`;
+    } else if (isTypingLocked) {
+      if (sentimentLabel) {
+        badgeEl.textContent = `${charName} · ${activeEmo} (${sentimentLabel})`;
+      } else {
+        badgeEl.textContent = `${charName} · ${activeEmo} & looking at your input`;
+      }
+    } else if (!showingChar) {
+      badgeEl.textContent = stagePref === 'auto' ? `flying dots wave · auto-cycling` : `flying dots wave`;
+    } else {
+      badgeEl.textContent = (stagePref === 'auto' && !isChatting && !manualEmoLock)
+        ? `${charName} · ${activeEmo} · auto-cycling`
+        : `${charName} · ${activeEmo}`;
+    }
+  }
+
+  function syncUI() {
+    const thinking = isThinkingNow();
+    document.body.className = document.body.className
+      .replace(/\bemo-\S+/g, '')
+      .replace(/\bis-thinking\b/g, '')
+      .trim() + ` emo-${activeEmo}` + (thinking ? ' is-thinking' : '');
+    if (isChatting) document.body.classList.add('is-chatting');
+
+    syncBadgeOnly();
+
+    autoCycleBtn.setAttribute('aria-pressed', String(stagePref === 'auto'));
+    autoCycleBtn.textContent = stagePref === 'auto' ? 'Auto-Cycle: On' : 'Auto-Cycle: Off';
+
+    holdBtn.setAttribute('aria-pressed', String(holdThinking));
+    holdBtn.textContent = holdThinking ? 'Preview Thinking: On' : 'Preview Thinking: Off';
+
+    document.querySelectorAll('[data-stage]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stage === stagePref)));
+    document.querySelectorAll('[data-char]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.char === charStyle)));
+    document.querySelectorAll('[data-think]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.think === thinkMode)));
+    document.querySelectorAll('[data-emo]').forEach((b) => b.setAttribute('aria-pressed', String(!thinking && b.dataset.emo === activeEmo)));
+  }
+
+  document.querySelectorAll('[data-stage]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      stagePref = btn.dataset.stage;
+      manualEmoLock = false;
+      isThinkingState = false;
+      holdThinking = false;
+      cycleElapsed = 0;
+      if (stagePref === 'wave') {
+        autoShowsChar = false;
+        isTypingLocked = false;
+        activeEmo = 'idle';
+      } else {
+        autoShowsChar = true;
+      }
+      syncUI();
+    });
+  });
+
+  document.querySelectorAll('[data-char]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      charStyle = btn.dataset.char;
+      if (isThinkingNow()) {
+        isThinkingState = false;
+        holdThinking = false;
+      }
+      if (stagePref === 'wave') stagePref = 'character';
+      autoShowsChar = true;
+      syncUI();
+    });
+  });
+
+  autoCycleBtn.addEventListener('click', () => {
+    stagePref = (stagePref === 'auto') ? 'character' : 'auto';
+    manualEmoLock = false;
+    isThinkingState = false;
+    holdThinking = false;
+    cycleElapsed = 0;
+    autoShowsChar = true;
+    syncUI();
+  });
+
+  document.querySelectorAll('[data-think]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      clearTimeout(window._autoReturn);
+      thinkMode = btn.dataset.think;
+      holdThinking = true;
+      isThinkingState = true;
+      syncUI();
+    });
+  });
+
+  document.querySelectorAll('[data-emo]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      clearTimeout(window._autoReturn);
+      isThinkingState = false;
+      holdThinking = false;
+      activeEmo = btn.dataset.emo;
+      sentimentLabel = '';
+      manualEmoLock = (activeEmo !== 'idle');
+      if (stagePref === 'wave') stagePref = 'character';
+      autoShowsChar = true;
+      syncUI();
+    });
+  });
+
+  holdBtn.addEventListener('click', () => {
+    holdThinking = !holdThinking;
+    isThinkingState = holdThinking;
+    syncUI();
+  });
+
+  trayBtn.addEventListener('click', () => {
+    const collapsed = document.body.classList.toggle('tray-collapsed');
+    trayBtn.setAttribute('aria-pressed', String(!collapsed));
+  });
+
+  /* ── Grounded Knowledge + Sentiment-Aware Responses ── */
+  const knowledge = [
+    {
+      match: /(joke|funny|laugh|haha|lol)/i,
+      emo: 'laughing',
+      reply: `Why did Loc's zero-downtime migration get invited to every party? Because it knows how to **dual-write** without dropping a single guest! (Good thing he's a much stronger Google systems engineer than a stand-up comic.)`,
+      widget: ''
+    },
+    {
+      match: /(3\s*a\.?m|pager|on-?call|outage|bug|broken|terrible|hate|awful|worst|sad|cry|bad)/i,
+      emo: 'crying',
+      reply: `*Sniffles in 3 a.m. pager duty...* Fair enough! Even Loc has seen rough days on the on-call rotation at Google — though getting paged at 3 a.m. is also why he insists on honest logs, clean runbooks, and zero-downtime migrations.`,
+      widget: ''
+    },
+    {
+      match: /(love|amazing|awesome|cute|adorable|great|contact|email|reach|hire|github|linkedin)/i,
+      emo: 'love',
+      reply: `Thank you!! That genuinely made the dots happy. Loc is still happiest on the days something he built ends up in front of real people — reach him at **locphan2207@gmail.com** or on GitHub & LinkedIn.`,
+      widget: `
+        <div class="inline-cards">
+          <a class="icard" href="mailto:locphan2207@gmail.com"><span class="icard__k">EMAIL</span><span class="icard__t">locphan2207@gmail.com</span><span class="icard__d">Direct inbox.</span></a>
+          <a class="icard" href="https://github.com/locphan2207" target="_blank" rel="noopener"><span class="icard__k">GITHUB</span><span class="icard__t">@locphan2207</span><span class="icard__d">Side builds &amp; source code.</span></a>
+          <a class="icard" href="https://www.linkedin.com/in/tanloc-phan/" target="_blank" rel="noopener"><span class="icard__k">LINKEDIN</span><span class="icard__t">tanloc-phan</span><span class="icard__d">Google · Smarkets · Computer Engineering.</span></a>
+        </div>`
+    },
+    {
+      match: /(google|work|system|rpc|angular|ml|model|migrat|datastore)/i,
+      emo: 'surprised',
+      reply: `Since **2020**, Loc has engineered across the full stack at **Google**: **Angular & AngularDart** front ends shipped incrementally behind flags, **ground-up datastore design**, **zero-downtime live schema migrations** with dual writes, **versioned Protocol Buffer RPCs**, and **Python ML training & live inference**.`,
+      widget: `
+        <div class="inline-cards">
+          <div class="icard"><span class="icard__k">GOOGLE · STACK</span><span class="icard__t">Angular → RPC → Datastore</span><span class="icard__d">Feature-flagged UI rollouts, versioned Protobuf contracts, and zero-downtime dual-write migrations.</span></div>
+          <div class="icard"><span class="icard__k">GOOGLE · ML &amp; SRE</span><span class="icard__t">Live Inference &amp; On-Call</span><span class="icard__d">Reproducible Python training pipelines, strict latency budgets, and 3 a.m. runbooks.</span></div>
+        </div>`
+    },
+    {
+      match: /(project|side|meridian|kanji|data.?block|smarket)/i,
+      emo: 'love',
+      reply: `Off the clock, Loc builds **Meridian** (plain-English stock verdicts in SvelteKit), **Kanji Card** (paper-like CSS 3D Japanese flashcards), and **Data Block** (hand-rolled D3 physics). Earlier at **Smarkets (2018–2020)** he built a cross-platform React Native mobile app launched to **9,000 users**.`,
+      widget: `
+        <div class="inline-cards">
+          <a class="icard" href="https://meridianstock.app" target="_blank" rel="noopener"><span class="icard__k">SVELTEKIT · TS</span><span class="icard__t">Meridian</span><span class="icard__d">Stock opinions in plain English.</span></a>
+          <a class="icard" href="https://kanjicard.app" target="_blank" rel="noopener"><span class="icard__k">CSS 3D</span><span class="icard__t">Kanji Card</span><span class="icard__d">Tactile paper-like Japanese flashcards.</span></a>
+          <a class="icard" href="https://locphan2207.github.io/Data-block/" target="_blank" rel="noopener"><span class="icard__k">JS · D3</span><span class="icard__t">Data Block</span><span class="icard__d">Hand-rolled gravity &amp; collision game.</span></a>
+        </div>`
+    }
+  ];
+
+  function getReply(q) {
+    const sent = detectSentiment(q);
+    for (const k of knowledge) {
+      if (k.match.test(q)) return { ...k, emo: sent ? sent.emo : k.emo };
+    }
+    return {
+      emo: sent ? sent.emo : 'idle',
+      reply: `Loc Phan is a **Software Engineer at Google** (2020–now, previously **Smarkets** 2018–2020) working across front ends, RPC APIs, zero-downtime migrations, and live ML serving. Try typing something **positive**, **negative**, or **funny** — the dot character reacts live!`,
+      widget: ''
+    };
+  }
+
+  const form = document.getElementById('chatForm');
+  const input = document.getElementById('promptInput');
+  const messagesEl = document.getElementById('messages');
+  const sendBtn = document.getElementById('sendBtn');
+  let busy = false;
+  let idleResumeTimer = null;
+
+  function handleTypingState() {
+    if (busy) return;
+    clearTimeout(idleResumeTimer);
+    const val = input.value;
+    if (val.length > 0) {
+      if (!isTypingLocked) {
+        typingBaseEmo = (typingSessionCount % 2 === 0) ? 'excited' : 'sleepy';
+        typingSessionCount++;
+      }
+      holdThinking = false;
+      isThinkingState = false;
+      isTypingLocked = true;
+      manualEmoLock = false;
+      autoShowsChar = true;
+      cycleElapsed = 0;
+      typingProgress = Math.min(1, val.length / 34);
+      keyBounce = 1.0;
+
+      const sent = detectSentiment(val);
+      if (sent) {
+        activeEmo = sent.emo;
+        sentimentLabel = sent.tag;
+      } else {
+        activeEmo = typingBaseEmo;
+        sentimentLabel = '';
+      }
+      syncUI();
+    } else {
+      isTypingLocked = false;
+      sentimentLabel = '';
+      activeEmo = 'idle';
+      syncUI();
+    }
+  }
+
+  function releaseTypingIfEmpty() {
+    if (busy || holdThinking) return;
+    if (input.value.trim().length > 0) return;
+    clearTimeout(idleResumeTimer);
+    idleResumeTimer = setTimeout(() => {
+      if (input.value.trim().length === 0 && document.activeElement !== input && !busy && !holdThinking && !manualEmoLock) {
+        isTypingLocked = false;
+        sentimentLabel = '';
+        activeEmo = 'idle';
+        cycleElapsed = 0;
+        syncUI();
+      }
+    }, 1800);
+  }
+
+  input.addEventListener('input', handleTypingState);
+  input.addEventListener('blur', releaseTypingIfEmpty);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.activeElement === input) return;
+    if (e.key.length === 1 && !busy) {
+      input.focus();
+    }
+  });
+
+  function sendPrompt(raw) {
+    const q = raw.trim();
+    if (!q || busy) return;
+    busy = true;
+    sendBtn.disabled = true;
+    input.value = '';
+    holdThinking = false;
+    isTypingLocked = false;
+    manualEmoLock = false;
+    sentimentLabel = '';
+    isChatting = true;
+    document.body.classList.add('is-chatting');
+
+    const uMsg = document.createElement('div');
+    uMsg.className = 'msg msg--user';
+    uMsg.innerHTML = `<div class="msg__bubble"></div>`;
+    uMsg.querySelector('.msg__bubble').textContent = q;
+    messagesEl.appendChild(uMsg);
+
+    const aMsg = document.createElement('div');
+    aMsg.className = 'msg msg--ai';
+    aMsg.innerHTML = `<span class="msg__label"><i></i>Loc’s AI</span><div class="thinking-row"><span class="thinking-dots"><span></span><span></span><span></span></span><span>Thinking (${thinkLabels[thinkMode]})...</span></div>`;
+    messagesEl.appendChild(aMsg);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+
+    isThinkingState = true;
+    syncUI();
+
+    const resp = getReply(q);
+    const words = resp.reply.split(' ');
+    // Realistic 3-4s thinking window before answer appears
+    const thinkMs = reduceMotion ? 50 : (3000 + Math.floor(Math.random() * 1000));
+
+    setTimeout(() => {
+      // Thinking ALWAYS stops the instant the answer appears!
+      holdThinking = false;
+      isThinkingState = false;
+      activeEmo = resp.emo || 'idle';
+      syncUI();
+
+      aMsg.innerHTML = `<span class="msg__label"><i></i>Loc’s AI</span><div class="msg__text"></div>`;
+      const textEl = aMsg.querySelector('.msg__text');
+      let i = 0;
+      const timer = setInterval(() => {
+        i += 2;
+        textEl.innerHTML = words.slice(0, i).join(' ').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        if (i >= words.length) {
+          clearInterval(timer);
+          if (resp.widget) {
+            const w = document.createElement('div');
+            w.style.width = '100%';
+            w.innerHTML = resp.widget;
+            aMsg.appendChild(w);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+          }
+          busy = false;
+          sendBtn.disabled = false;
+        }
+      }, reduceMotion ? 1 : 28);
+    }, thinkMs);
+  }
+
+  form.addEventListener('submit', (e) => { e.preventDefault(); sendPrompt(input.value); });
+  document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => sendPrompt(c.dataset.q)));
+  document.getElementById('newChatBtn').addEventListener('click', () => {
+    busy = false;
+    sendBtn.disabled = false;
+    isChatting = false;
+    isTypingLocked = false;
+    manualEmoLock = false;
+    holdThinking = false;
+    isThinkingState = false;
+    sentimentLabel = '';
+    cycleElapsed = 0;
+    autoShowsChar = true;
+    messagesEl.innerHTML = '';
+    document.body.classList.remove('is-chatting');
+    activeEmo = 'idle';
+    syncUI();
+  });
+
+  syncUI();
+})();
+</script>
+</body>
+</html>
