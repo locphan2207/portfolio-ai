@@ -10,10 +10,12 @@
       "Read(/.env.local)",
       "Read(/.env.*)",
       "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop *)",
       "Bash(git clean *)",
       "Bash(git restore *)",
-      "Bash(git checkout -- *)",
-      "Bash(gh pr merge *)"
+      "Bash(gh pr merge *)",
+      "Bash(gh api *merge*)"
     ]
   }
 }
