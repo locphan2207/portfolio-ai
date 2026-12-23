@@ -20,7 +20,7 @@ for its own jobs, writes briefs from memory that drop the report-back step or pu
 runs builds or deploys in its own foreground. So:
 
 - **After any context summary or compaction, the first tool call is a Read of this file**
-  (`.claude/skills/team-lead/SKILL.md`) and of `brief-template.md`. Don't re-read them
+  (`.agents/skills/team-lead/SKILL.md`) and of `brief-template.md`. Don't re-read them
   otherwise: while they are still in your context, re-reading only costs tokens.
 - **Read `brief-template.md` once, before the first brief.** Briefs are built from it, never
   from memory: copy it, fill every section, and delete nothing. A brief missing a section is
@@ -195,9 +195,8 @@ updating. A change to docs or this skill alone needs no deploy.
 When this skill is run in Antigravity instead of Claude Code, the rules above still apply,
 with these tool differences:
 
-- **Skill discovery:** Antigravity looks for custom skills in `.agents/skills/`, not
-  `.claude/skills/`. `.agents/skills/team-lead` is symlinked to
-  `.claude/skills/team-lead` so Antigravity discovers it automatically.
+- **Skill discovery:** Skills live in `.agents/skills/`, which Antigravity discovers
+  automatically (and `AGENTS.md` points Claude Code there as well).
 - **Delegating work:** Instead of `create_session`, use `invoke_subagent` (and
   `send_message` for follow-ups). Each subagent runs in its own separate background
   conversation, but they share the same workspace folder (`inherit` mode), so parallel tasks
