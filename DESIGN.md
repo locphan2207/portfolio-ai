@@ -28,9 +28,9 @@ The interactive visual prototype has been verified end-to-end (60fps Canvas 2D, 
 - **Canvas & Palette:** Full-viewport fixed `<canvas>` on pitch-black `#030407`, paired with twilight sapphire/cyan/periwinkle dot lighting (`rgb(96..152, 166..216, 242..252)`) and emotion accents (warm gold `#f6c453`, rose `#ff6b93`, ice blue `#64b5ff`, mint `#56e3be`).
 - **Gemini New-Chat Composition:**
   - Open upper stage reserved exclusively for the 3D dot formation—no scrim or cards covering the character or thinking sculpture.
-  - Centered greeting (`"Hi, I’m Loc’s AI."`), brief subtitle, floating pill text composer with focus ring, and quick-start prompt chips.
-  - Bottom-only subtle gradient scrim for input/text legibility (softened further during thinking).
-  - When a conversation begins (`body.is-chatting`), the greeting collapses smoothly, the message thread opens above the composer, and the character scales down cleanly (`0.24` vs `0.42`) into the upper viewport header space so it remains visible and reactive without overlapping chat bubbles.
+  - Centered greeting (`"Hi, I’m Loc’s AI."`), brief subtitle, floating pill text composer with focus ring, and always-available suggested prompt chips (wrapping on landing, compact single-row horizontal scroll during chat, subtly muted only while a reply is in flight).
+  - Bottom-only subtle gradient scrim (transparent across the upper 60% of the viewport, softened further during thinking) for input/text legibility without dimming the character.
+  - When a conversation begins (`body.is-chatting`), the greeting collapses smoothly, the message thread opens above the composer, and the character scales and positions dynamically against the live `.dot-window` bounding box so its full head (ears/antlers down through the chin, including bobbing) stays cleanly above `.messages` on both desktop and mobile viewports.
 - **Accessibility:** Respects `prefers-reduced-motion: reduce` (disables continuous animation loops and shortens transitions).
 
 ### 2.2 Unified 6,600-Dot 3D Engine

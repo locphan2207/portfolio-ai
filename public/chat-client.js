@@ -9,12 +9,14 @@
   'use strict';
 
   const canvas = document.getElementById('dotCanvas');
+  const dotWindowEl = document.querySelector('.dot-window');
   const badgeEl = document.getElementById('statusBadge');
   const form = document.getElementById('chatForm');
   const input = document.getElementById('promptInput');
   const messagesEl = document.getElementById('messages');
   const sendBtn = document.getElementById('sendBtn');
   const newChatBtn = document.getElementById('newChatBtn');
+  const chipButtons = Array.from(document.querySelectorAll('#starterChips .chip'));
 
   if (!canvas || !form || !input || !messagesEl || !sendBtn) return;
 
@@ -56,6 +58,14 @@
   let isTypingLocked = false;
   let idleResumeTimer = null;
 
+  function setBusy(nextBusy) {
+    busy = nextBusy;
+    sendBtn.disabled = nextBusy;
+    for (const chip of chipButtons) {
+      chip.disabled = nextBusy;
+    }
+  }
+
   function syncChrome(snap) {
     document.body.className =
       `emo-${snap.emotion}` +
@@ -78,7 +88,8 @@
   }
 
   const engine = window.createUnifiedDotEngine(canvas, {
-    onStateChange: syncChrome
+    onStateChange: syncChrome,
+    dotWindowEl
   });
   syncChrome(engine.getSnapshot());
 
@@ -194,8 +205,7 @@
       const cardsEl = renderInlineCards(cards);
       if (cardsEl) aMsg.appendChild(cardsEl);
       messagesEl.scrollTop = messagesEl.scrollHeight;
-      busy = false;
-      sendBtn.disabled = false;
+      setBusy(false);
       return;
     }
 
@@ -211,8 +221,7 @@
         const cardsEl = renderInlineCards(cards);
         if (cardsEl) aMsg.appendChild(cardsEl);
         messagesEl.scrollTop = messagesEl.scrollHeight;
-        busy = false;
-        sendBtn.disabled = false;
+        setBusy(false);
       }
     }, 24);
   }
@@ -270,8 +279,7 @@
     const q = raw.trim();
     if (!q || busy) return;
 
-    busy = true;
-    sendBtn.disabled = true;
+    setBusy(true);
     input.value = '';
     clearTimeout(idleResumeTimer);
     isTypingLocked = false;
