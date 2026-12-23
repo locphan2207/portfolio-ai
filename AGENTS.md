@@ -22,7 +22,7 @@ AI-native personal portfolio for **Loc Phan** (`locphan2207`): a Gemini-style co
 
 - Hosting & backend target: Google Cloud Run, Gemini API / Vertex AI, Cloud Firestore (saving sessions with positive or negative visitor sentiment), and Firebase Auth (Google Sign-In locked to `locphan2207@gmail.com` if `/admin` is enabled).
 - Use `gcloud` CLI for Google Cloud / Cloud Run / Firestore operations rather than the legacy `firebase` CLI.
-- Shared skills live in `.claude/skills/` and are symlinked into `.agents/skills/` so both Claude Code and Antigravity / Gemini discover them automatically.
+- Shared skills are copied into both `.claude/skills/` and `.agents/skills/` so both Claude Code and Antigravity discover them automatically.
 
 ## Reference docs
 

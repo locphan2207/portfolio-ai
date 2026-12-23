@@ -29,4 +29,4 @@ gcloud alpha firebase apps sdk-config "${APP_ID}" --project="<PROJECT_ID>" --qui
 
 - [DESIGN.md](DESIGN.md) — Locked frontend specification (6,600-dot 3D engine, Cute Cat & Reindeer characters, 5 thinking animations) and Google Cloud backend design.
 - [AGENTS.md](AGENTS.md) — Shared agent instructions (referenced by [CLAUDE.md](CLAUDE.md) and [GEMINI.md](GEMINI.md)).
-- [.claude/skills/team-lead/SKILL.md](.claude/skills/team-lead/SKILL.md) — Team Lead orchestration skill (also symlinked into `.agents/skills/team-lead` for Antigravity / Gemini).
+- [.claude/skills/team-lead/SKILL.md](.claude/skills/team-lead/SKILL.md) — Team Lead orchestration skill (also copied into `.agents/skills/team-lead/`).
