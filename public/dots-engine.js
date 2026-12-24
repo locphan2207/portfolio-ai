@@ -40,7 +40,7 @@
         }
       }
       chatWindowTop = 48;
-      chatWindowBottom = Math.min(H * 0.32, 236);
+      chatWindowBottom = Math.min(H * 0.42, 360);
     }
 
     function resize() {
@@ -701,8 +701,8 @@
       let chatBandCenterPx = cy;
 
       if (isChatting && objScale > 0) {
-        const bandTop = Math.max(14, chatWindowTop - 10);
-        const bandBottom = Math.max(bandTop + 80, chatWindowBottom - 12);
+        const bandTop = Math.max(16, chatWindowTop - 8);
+        const bandBottom = Math.max(bandTop + 90, chatWindowBottom - 10);
         const bandH = bandBottom - bandTop;
         chatBandCenterPx = (bandTop + bandBottom) * 0.5;
 
@@ -711,9 +711,9 @@
         const localSpan = localMax - localMin;
         const localMid = (localMin + localMax) * 0.5;
 
-        const fitScale = (bandH * 0.84) / (localSpan * objScale * proj0);
-        const maxChatScale = (charStyle === 'reindeer') ? 0.27 : 0.30;
-        const minChatScale = (charStyle === 'reindeer') ? 0.14 : 0.16;
+        const fitScale = (bandH * 0.90) / (localSpan * objScale * proj0);
+        const maxChatScale = (charStyle === 'reindeer') ? 0.34 : 0.38;
+        const minChatScale = (charStyle === 'reindeer') ? 0.16 : 0.18;
         charScale = Math.max(minChatScale, Math.min(maxChatScale, fitScale));
 
         charCenterY = (chatBandCenterPx - cy) / (objScale * proj0) - localMid * charScale;
@@ -805,7 +805,7 @@
       }
 
       const thinkCenterY = isChatting
-        ? Math.max(-1.15, Math.min(-0.32, ((chatBandCenterPx - cy) / Math.max(1, objScale * proj0)) * 0.62))
+        ? Math.max(-1.15, Math.min(-0.32, ((chatBandCenterPx - cy) / Math.max(1, objScale * proj0)) * 0.72))
         : -0.18;
 
       for (let i = 0; i < TOTAL; i++) {
