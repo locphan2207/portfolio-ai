@@ -12,6 +12,20 @@ Use ONLY the facts below when answering questions about Loc Phan. Do not invent 
 ## Engineering Experience
 
 ### Google (2020–present) — Software Engineer
+
+#### Enterprise Sales & Support Platform (2025–present · Irvine, CA)
+- **Real-Time ML and LLM Recommendation Engine:** Built end-to-end live serving for a Two-Tower recommendation model (query serving, item embeddings, live multi-service feature fetching, and KNN ranking) plus LLM query extraction and semantic search over unstructured customer communications; launched on time with zero production incidents.
+- **Enterprise Search UI and Experimentation:** Built recommendation cards, LLM search UX, and cross-team UI integrations, alongside structured A/B experimentation, telemetry pipelines, and staged percentage rollouts to evaluate model updates before launch.
+- **Self-Service Admin API and Bulk Import:** Led full-stack development of an Admin API and bulk import UI with validation and storage orchestration, cutting catalog update turnaround from hours to minutes.
+- **Multi-Platform Service Delivery:** Enabled unified service request creation across fulfillment systems by building typed RPC metadata APIs, backfilling catalog schemas, and adding asynchronous Pub/Sub synchronization.
+
+#### Customer Support Case Management Platform (2022–Early 2025 · Irvine, CA)
+- **Normalized Distributed SQL Migration:** Owned a multi-year migration of core case metadata from a legacy datastore to normalized distributed SQL and typed RPC APIs, authoring the cutover strategy to delegate across peers, removing a Java thread-lock bottleneck, and cutting over analytics reporting pipelines.
+- **On-Call Workflow Automation:** Automated multi-environment configuration generation scripts, collapsing a 2-step 10-minute on-call workflow into a single zero-wait step.
+- **Production ML Platform Migration:** Migrated four production ML models (including retrieval serving paths) to a unified serving platform through dark launches, A/B testing, and knowledge transfer.
+- **Frontend Modernization and Mentorship:** Led team-wide Dart null-safety migration to 100% completion ahead of deadline, co-designed next-generation case collaboration schemas, and co-hosted a software engineering intern through code completion.
+
+#### Core Engineering & Earlier Google Highlights (2020–present)
 - **Front end:** Built and evolved Angular and AngularDart features in a web app owned by his team and built on by other teams, shipping incremental changes safely behind feature flags.
 - **Large-scale datastore design:** Designed and built a large-scale datastore from the ground up — schema design, SQL, access patterns, indexing, and capacity planning.
 - **Zero-downtime live schema migrations:** Split an overloaded production table into a normalized schema with no downtime and no broken consumers using sequenced dual writes, backfills, and safe retirement of the legacy path.
