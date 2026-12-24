@@ -260,10 +260,22 @@
     let mouseX = 0, mouseY = 0, smoothMX = 0, smoothMY = 0;
     let beaconU = 0.12, beaconV = -0.08;
 
+    const fineHoverQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
+
     window.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' || !fineHoverQuery.matches) return;
       mouseX = (e.clientX / Math.max(1, W)) * 2 - 1;
       mouseY = (e.clientY / Math.max(1, H)) * 2 - 1;
     }, { passive: true });
+
+    function resetTouchPointer(e) {
+      if (e.pointerType === 'touch' || !fineHoverQuery.matches) {
+        mouseX = 0;
+        mouseY = 0;
+      }
+    }
+    window.addEventListener('pointerup', resetTouchPointer, { passive: true });
+    window.addEventListener('pointercancel', resetTouchPointer, { passive: true });
 
     canvas.addEventListener('pointerdown', (e) => {
       if (!isThinkingState) return;
@@ -660,37 +672,6 @@
         ? Math.sin(((blinkCycle - (blinkPeriod - 0.17)) / 0.17) * Math.PI)
         : 0;
 
-      let tgtYaw = smoothMX * 0.34;
-      let tgtPitch = -smoothMY * 0.24;
-      let tgtRoll = Math.sin(t * 1.0) * 0.03;
-
-      if (isTypingLocked && (activeEmo === 'excited' || activeEmo === 'sleepy')) {
-        tgtPitch = (activeEmo === 'excited') ? (-0.34 - keyBounce * 0.06) : -0.26;
-        tgtYaw = (typingProgress - 0.5) * 0.40 + smoothMX * 0.08;
-        tgtRoll = (activeEmo === 'excited') ? Math.sin(t * 3.4) * 0.05 : Math.sin(t * 0.9) * 0.04;
-      } else if (activeEmo === 'excited') {
-        tgtPitch = -0.32;
-        tgtRoll = Math.sin(t * 3.0) * 0.05;
-      } else if (activeEmo === 'laughing') {
-        tgtPitch = 0.06 + Math.sin(t * 9.5) * 0.05;
-        tgtRoll = Math.sin(t * 5.0) * 0.085;
-      } else if (activeEmo === 'crying') {
-        tgtPitch = -0.16;
-        tgtRoll = Math.sin(t * 7.5) * 0.035;
-      } else if (activeEmo === 'love') {
-        tgtRoll = Math.sin(t * 2.2) * 0.095;
-      } else if (activeEmo === 'sleepy') {
-        tgtPitch = -0.20 + Math.sin(t * 0.9) * 0.05;
-      }
-
-      headYaw += (tgtYaw - headYaw) * 0.095;
-      headPitch += (tgtPitch - headPitch) * 0.095;
-      headRoll += (tgtRoll - headRoll) * 0.095;
-
-      const hyC = Math.cos(headYaw), hyS = Math.sin(headYaw);
-      const hpC = Math.cos(headPitch), hpS = Math.sin(headPitch);
-      const hrC = Math.cos(headRoll), hrS = Math.sin(headRoll);
-
       const objScale = Math.min(W, H) * 0.48;
       const cx = W * 0.5, cy = H * 0.5;
       const proj0 = 2.05 / 2.45;
@@ -730,6 +711,45 @@
           charCenterY += (bandBottom - worstBottomPx) / (objScale * projChin);
         }
       }
+
+      // Compensate for the camera viewing the sphere from below when charCenterY < 0.
+      // Camera sits at (0, 0, 2.45); negative headPitch tilts the front face downward on screen.
+      const perspectivePitch = Math.atan2(charCenterY, 2.45);
+      const isMobileLayout = !fineHoverQuery.matches || W <= 680;
+      const restDownBias = isMobileLayout ? -0.10 : 0;
+
+      let tgtYaw = smoothMX * 0.34;
+      let tgtPitch = perspectivePitch + restDownBias - smoothMY * 0.24;
+      let tgtRoll = Math.sin(t * 1.0) * 0.03;
+
+      if (isTypingLocked && (activeEmo === 'excited' || activeEmo === 'sleepy')) {
+        tgtPitch = perspectivePitch + ((activeEmo === 'excited') ? (-0.28 - keyBounce * 0.06) : -0.22);
+        tgtYaw = (typingProgress - 0.5) * 0.40 + smoothMX * 0.08;
+        tgtRoll = (activeEmo === 'excited') ? Math.sin(t * 3.4) * 0.05 : Math.sin(t * 0.9) * 0.04;
+      } else if (activeEmo === 'excited') {
+        tgtPitch = perspectivePitch - 0.26;
+        tgtRoll = Math.sin(t * 3.0) * 0.05;
+      } else if (activeEmo === 'laughing') {
+        tgtPitch = perspectivePitch + restDownBias * 0.5 + 0.04 + Math.sin(t * 9.5) * 0.05;
+        tgtRoll = Math.sin(t * 5.0) * 0.085;
+      } else if (activeEmo === 'crying') {
+        tgtPitch = perspectivePitch - 0.14;
+        tgtRoll = Math.sin(t * 7.5) * 0.035;
+      } else if (activeEmo === 'love') {
+        tgtRoll = Math.sin(t * 2.2) * 0.095;
+      } else if (activeEmo === 'sleepy') {
+        tgtPitch = perspectivePitch - 0.18 + Math.sin(t * 0.9) * 0.05;
+      }
+
+      tgtPitch = Math.max(-0.92, Math.min(0.32, tgtPitch));
+
+      headYaw += (tgtYaw - headYaw) * 0.095;
+      headPitch += (tgtPitch - headPitch) * 0.095;
+      headRoll += (tgtRoll - headRoll) * 0.095;
+
+      const hyC = Math.cos(headYaw), hyS = Math.sin(headYaw);
+      const hpC = Math.cos(headPitch), hpS = Math.sin(headPitch);
+      const hrC = Math.cos(headRoll), hrS = Math.sin(headRoll);
 
       let charBobY = Math.sin(t * 1.9) * 0.020;
       let sxMul = 1.02, syMul = 0.98, szMul = 0.96;
