@@ -14,6 +14,7 @@ Use ONLY the facts below when answering questions about Loc Phan. Do not invent 
 ### Google (2020–present) — Software Engineer
 
 #### Enterprise Sales & Support Platform (2025–present · Irvine, CA)
+- **Agentic System & SKILLs (Q4 2026–present):** Working on an agentic system, authoring SKILLs that gather information and data from partner-team tools and fetch help center articles to synthesize the answers users need.
 - **Real-Time ML and LLM Recommendation Engine:** Built end-to-end live serving for a Two-Tower recommendation model (query serving, item embeddings, live multi-service feature fetching, and KNN ranking) plus LLM query extraction and semantic search over unstructured customer communications; launched on time with zero production incidents.
 - **Enterprise Search UI and Experimentation:** Built recommendation cards, LLM search UX, and cross-team UI integrations, alongside structured A/B experimentation, telemetry pipelines, and staged percentage rollouts to evaluate model updates before launch.
 - **Self-Service Admin API and Bulk Import:** Led full-stack development of an Admin API and bulk import UI with validation and storage orchestration, cutting catalog update turnaround from hours to minutes.
