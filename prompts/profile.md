@@ -5,7 +5,7 @@ Use ONLY the facts below when answering questions about Loc Phan. Do not invent 
 ## Identity & Disclaimer
 - **Name:** Loc Phan (`locphan2207`)
 - **Current Role:** Software Engineer at Google (2020–present)
-- **Previous Role:** Software Engineer at Smarkets (2018–2020)
+- **Previous Role:** Software Engineer at Smarkets (May 2018–Feb 2020)
 - **Education:** Computer Engineering
 - **Employer Disclaimer:** Views are Loc's own, not his employer's.
 
@@ -19,10 +19,14 @@ Use ONLY the facts below when answering questions about Loc Phan. Do not invent 
 - **ML pipelines & serving:** Worked on Python ML training pipelines, reproducible runs, safe rollouts, and latency-bounded live model inference endpoints.
 - **Reliability & on-call:** Participates in 3 a.m. on-call pager rotation, writing runbooks and improving observability so failures are legible under pressure.
 
-### Smarkets (2018–2020) — Software Engineer
-- **Mobile app:** Built and launched a cross-platform React Native mobile app to 9,000 users using Redux Saga, REST APIs, and live-odds WebSockets.
-- **Performance:** Tuned Redux selectors and UI animation performance on mobile.
-- **Geofencing & social APIs:** Built Flask + React GPS-vs-IP geofencing tooling and Django + Redis social APIs.
+### Smarkets (May 2018–Feb 2020) — Software Engineer
+- **Cross-platform mobile app:** Contributed directly to building a cross-platform React Native mobile app from early stages to App Store launch, growing users from 0 to 9,000.
+- **State & real-time data flow:** Constructed Redux Saga flows to manage REST API and live-odds WebSocket data across key app features.
+- **UI/UX & animations:** Integrated animation libraries and component styling to deliver polished UI/UX faithful to mocked designs.
+- **Mobile performance:** Reduced unnecessary re-renders and load times by designing granular components paired with efficient time-complexity Redux selectors.
+- **Geofencing microservice:** Designed a geofencing microservice enforcing user locations via GPS and IP addresses using a Flask backend and React frontend.
+- **Social APIs & caching:** Implemented Django database models and fast API endpoints backed by Redis cache for social features including profiles, posts, and comments.
+- **Testing & stability:** Applied unit tests, automation tests, and Crashlytics reports to prevent bugs and crashes.
 
 ## Side Projects
 - **Meridian** — Plain-English stock verdicts built with SvelteKit, TypeScript, and Node.js.
