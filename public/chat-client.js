@@ -13,12 +13,27 @@
   const badgeEl = document.getElementById('statusBadge');
   const form = document.getElementById('chatForm');
   const input = document.getElementById('promptInput');
+  const messagesWrapEl = document.getElementById('messagesWrap');
   const messagesEl = document.getElementById('messages');
   const sendBtn = document.getElementById('sendBtn');
   const newChatBtn = document.getElementById('newChatBtn');
   const chipButtons = Array.from(document.querySelectorAll('#starterChips .chip'));
 
   if (!canvas || !form || !input || !messagesEl || !sendBtn) return;
+
+  function syncMessagesTopFade() {
+    if (!messagesWrapEl) return;
+    messagesWrapEl.classList.toggle('has-top-fade', messagesEl.scrollTop > 4);
+  }
+
+  messagesEl.addEventListener('scroll', syncMessagesTopFade, { passive: true });
+  if (typeof ResizeObserver === 'function') {
+    const messagesResizeObserver = new ResizeObserver(syncMessagesTopFade);
+    messagesResizeObserver.observe(messagesEl);
+  } else {
+    window.addEventListener('resize', syncMessagesTopFade, { passive: true });
+  }
+  syncMessagesTopFade();
 
   function generateUuidV4() {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -549,6 +564,7 @@
       const cardsEl = renderInlineCards(cards);
       if (cardsEl) aMsg.appendChild(cardsEl);
       messagesEl.scrollTop = messagesEl.scrollHeight;
+      syncMessagesTopFade();
     };
 
     if (isError || engine.reduceMotion) {
@@ -564,6 +580,7 @@
       i += 4;
       renderSafeMarkdown(textEl, words.slice(0, i).join(' '));
       messagesEl.scrollTop = messagesEl.scrollHeight;
+      syncMessagesTopFade();
       if (i >= words.length) {
         clearInterval(timer);
         renderSafeMarkdown(textEl, fullReply);
@@ -652,6 +669,7 @@
     aMsg.appendChild(thinkRow);
     messagesEl.appendChild(aMsg);
     messagesEl.scrollTop = messagesEl.scrollHeight;
+    syncMessagesTopFade();
 
     history.push({ role: 'user', content: q });
     engine.startThinking();
@@ -735,6 +753,8 @@
       isTypingLocked = false;
       sentimentLabel = '';
       messagesEl.textContent = '';
+      messagesEl.scrollTop = 0;
+      syncMessagesTopFade();
       engine.resetToIdle();
     });
   }

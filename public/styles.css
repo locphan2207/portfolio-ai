@@ -209,9 +209,20 @@ body.is-chatting .greeting {
 }
 
 /* ── Messages ── */
-.messages {
+.messages-wrap {
   display: none;
+  position: relative;
   width: min(740px, 100%);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+body.is-chatting .messages-wrap { display: flex; }
+
+.messages {
+  display: flex;
+  width: 100%;
+  height: 100%;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -221,7 +232,27 @@ body.is-chatting .greeting {
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,0.14) transparent;
 }
-body.is-chatting .messages { display: flex; }
+.messages-wrap.has-top-fade .messages {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 42px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 42px, #000 100%);
+}
+.messages-top-blur {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 46px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(180deg, rgba(3, 4, 7, 0.86) 0%, rgba(3, 4, 7, 0.42) 48%, rgba(3, 4, 7, 0) 100%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 45%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 45%, transparent 100%);
+  transition: opacity 220ms var(--ease);
+}
+.messages-wrap.has-top-fade .messages-top-blur {
+  opacity: 1;
+}
 
 .msg {
   display: flex;

@@ -34,7 +34,10 @@
         <p class="greeting__sub">Ask about Loc’s engineering work, side projects, or leave a note — the dots react live as you type.</p>
       </section>
 
-      <section class="messages" id="messages" aria-live="polite"></section>
+      <div class="messages-wrap" id="messagesWrap">
+        <section class="messages" id="messages" aria-live="polite"></section>
+        <div class="messages-top-blur" aria-hidden="true"></div>
+      </div>
 
       <section class="composer-zone">
         <form class="composer" id="chatForm" autocomplete="off">
