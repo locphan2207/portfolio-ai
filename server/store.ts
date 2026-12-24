@@ -169,7 +169,7 @@ export class FirestoreSessionStore implements SessionStore {
       },
       {
         role: 'assistant',
-        content: input.assistantReply.slice(0, 1500),
+        content: input.assistantReply.slice(0, 2500),
         emotion: input.emotion,
         ts: nowIso,
       },

@@ -199,12 +199,357 @@
     return grid;
   }
 
-  function revealReply(aMsg, textEl, fullReply, cards, isError) {
-    if (isError || engine.reduceMotion) {
-      renderSafeMarkdown(textEl, fullReply);
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  const GOOGLE_SYS_LAYERS = [
+    {
+      id: 'all',
+      label: 'All',
+      nodes: ['users', 'web', 'peers', 'rpc', 'store', 'model', 'train', 'pager'],
+      edges: ['users-web', 'web-rpc', 'peers-rpc', 'rpc-store', 'rpc-model', 'train-model'],
+      title: 'Google systems overview.',
+      desc: 'Click any layer or node to trace how the Angular web app, RPC gateway, datastore, ML model server, and on-call pager connect.'
+    },
+    {
+      id: '1',
+      label: '01 Front end',
+      nodes: ['users', 'web'],
+      edges: ['users-web', 'web-rpc'],
+      title: 'Front end.',
+      desc: 'Angular and AngularDart features in a web app owned by Loc’s team and built on by other teams, rolled out incrementally behind feature flags.'
+    },
+    {
+      id: '2',
+      label: '02 Datastore',
+      nodes: ['rpc', 'store'],
+      edges: ['rpc-store'],
+      title: 'Datastore.',
+      desc: 'Ground-up large-scale datastore design — schema, normalized distributed SQL, access patterns, indexing, and capacity planning.'
+    },
+    {
+      id: '3',
+      label: '03 Migration',
+      nodes: ['rpc', 'store'],
+      edges: ['fork-old', 'fork-new'],
+      mig: true,
+      title: 'Live migration.',
+      desc: 'One overloaded table split into a normalized schema with zero downtime — sequenced dual writes, backfills, and safe retirement of the old table.'
+    },
+    {
+      id: '4',
+      label: '04 RPC APIs',
+      nodes: ['web', 'rpc', 'peers'],
+      edges: ['web-rpc', 'peers-rpc'],
+      title: 'RPC APIs.',
+      desc: 'Versioned Protocol Buffer RPC service contracts with clean error semantics that calling partner teams depend on.'
+    },
+    {
+      id: '5',
+      label: '05 ML serving',
+      nodes: ['rpc', 'model', 'train'],
+      edges: ['rpc-model', 'train-model'],
+      title: 'ML serving.',
+      desc: 'Python training pipelines, dark launches, A/B experiments, and latency-bounded live inference including Two-Tower retrieval and ranking.'
+    },
+    {
+      id: '6',
+      label: '06 On-call',
+      nodes: ['web', 'rpc', 'store', 'model', 'pager'],
+      edges: ['web-pager', 'rpc-pager', 'store-pager', 'model-pager'],
+      alert: true,
+      title: 'On-call.',
+      desc: '3 a.m. pager rotation, automated config workflows, runbooks, and observability so failures stay legible under pressure.'
+    }
+  ];
+
+  const GOOGLE_SYS_EDGES = [
+    { id: 'users-web', d: 'M100 160 H144', label: 'requests', lx: 122, ly: 128, anchor: 'middle' },
+    { id: 'web-rpc', d: 'M292 160 H328', label: 'RPC', lx: 310, ly: 152, anchor: 'middle' },
+    { id: 'peers-rpc', d: 'M396 80 V138', label: 'versioned calls', lx: 404, ly: 112 },
+    { id: 'rpc-store', d: 'M464 152 C486 152 492 104 512 104', label: 'writes', lx: 496, ly: 136 },
+    { id: 'rpc-model', d: 'M464 170 C488 170 492 240 512 240', label: 'infers', lx: 496, ly: 196 },
+    { id: 'train-model', d: 'M578 310 V254', label: 'deploys', lx: 586, ly: 285 },
+    { id: 'fork-old', d: 'M464 150 C490 146 490 42 512 42' },
+    { id: 'fork-new', d: 'M464 158 C492 158 490 74 512 74', label: 'dual writes', lx: 470, ly: 178 },
+    { id: 'store-pager', d: 'M520 126 C500 190 470 268 446 310', dash: true, label: 'pages', lx: 462, ly: 232, anchor: 'end' },
+    { id: 'model-pager', d: 'M512 244 C484 250 462 300 452 326', dash: true },
+    { id: 'web-pager', d: 'M218 182 C218 262 282 332 340 332', dash: true },
+    { id: 'rpc-pager', d: 'M396 182 V310', dash: true }
+  ];
+
+  const GOOGLE_NODE_LAYER_MAP = {
+    users: '1',
+    web: '1',
+    store: '2',
+    peers: '4',
+    rpc: '4',
+    model: '5',
+    train: '5',
+    pager: '6'
+  };
+
+  function createSvgEl(tag, attrs, text) {
+    const el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, String(v));
+      }
+    }
+    if (typeof text === 'string') {
+      el.textContent = text;
+    }
+    return el;
+  }
+
+  function renderGoogleSystemDiagram() {
+    const figure = document.createElement('figure');
+    figure.className = 'sysmap-card sysmap';
+    figure.setAttribute('data-visual', 'google-system');
+
+    const head = document.createElement('div');
+    head.className = 'sysmap__head';
+    const kicker = document.createElement('span');
+    kicker.className = 'sysmap__kicker';
+    kicker.textContent = 'GOOGLE · SYSTEM ARCHITECTURE';
+    const meta = document.createElement('span');
+    meta.className = 'sysmap__meta';
+    meta.textContent = '2020–present';
+    head.appendChild(kicker);
+    head.appendChild(meta);
+    figure.appendChild(head);
+
+    const pillsWrap = document.createElement('div');
+    pillsWrap.className = 'sysmap__pills';
+    pillsWrap.setAttribute('role', 'tablist');
+    pillsWrap.setAttribute('aria-label', 'Google system layers');
+    const pillButtons = [];
+    for (const layer of GOOGLE_SYS_LAYERS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sysmap__pill';
+      btn.dataset.layer = layer.id;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', 'false');
+      btn.textContent = layer.label;
+      pillsWrap.appendChild(btn);
+      pillButtons.push(btn);
+    }
+    figure.appendChild(pillsWrap);
+
+    const svg = createSvgEl('svg', {
+      class: 'sysmap__svg',
+      viewBox: '0 0 660 380',
+      role: 'img',
+      'aria-label':
+        'Interactive architecture diagram of the systems Loc works on at Google: users reach an Angular web app, which calls an RPC gateway alongside other teams; the gateway writes to a datastore and queries a model server fed by training, and the web app, gateway, datastore, and model server all connect to the on-call pager.'
+    });
+
+    const edgeEls = [];
+    for (const edge of GOOGLE_SYS_EDGES) {
+      const g = createSvgEl('g', { class: 'edge', 'data-edge': edge.id });
+      g.appendChild(
+        createSvgEl('path', {
+          class: edge.dash ? 'edge-base dash' : 'edge-base',
+          d: edge.d,
+          pathLength: 100
+        })
+      );
+      g.appendChild(
+        createSvgEl('path', {
+          class: 'flow',
+          d: edge.d,
+          pathLength: 100
+        })
+      );
+      if (edge.label) {
+        const lblAttrs = { class: 'e-label', x: edge.lx, y: edge.ly };
+        if (edge.anchor) lblAttrs['text-anchor'] = edge.anchor;
+        g.appendChild(createSvgEl('text', lblAttrs, edge.label));
+      }
+      svg.appendChild(g);
+      edgeEls.push(g);
+    }
+
+    const nodeEls = [];
+    function addSimpleNode(id, x, y, w, h, label, opts = {}) {
+      const g = createSvgEl('g', {
+        class: 'node',
+        'data-node': id,
+        role: 'button',
+        tabindex: '0',
+        'aria-label': `Inspect ${label}`
+      });
+      if (opts.pulse) {
+        g.appendChild(createSvgEl('rect', { class: 'pulse', x, y, width: w, height: h, rx: 10 }));
+      }
+      g.appendChild(createSvgEl('rect', { class: 'n-box', x, y, width: w, height: h, rx: 10 }));
+      if (opts.tag) {
+        g.appendChild(createSvgEl('text', { class: 'n-tag', x: x + 10, y: y + 17 }, opts.tag));
+      }
+      const textY = opts.tag ? y + 30 : y + 27;
+      const textEl = createSvgEl('text', {
+        class: 'n-label',
+        x: x + w / 2,
+        y: textY,
+        'text-anchor': 'middle'
+      });
+      if (opts.alt) {
+        textEl.appendChild(createSvgEl('tspan', { class: 'base' }, label));
+        textEl.appendChild(createSvgEl('tspan', { class: 'alt' }, opts.alt));
+      } else {
+        textEl.textContent = label;
+      }
+      g.appendChild(textEl);
+      svg.appendChild(g);
+      nodeEls.push(g);
+    }
+
+    addSimpleNode('users', 12, 138, 88, 44, 'Users');
+    addSimpleNode('web', 144, 138, 148, 44, 'Angular web app', { tag: '01', alt: 'Web app' });
+    addSimpleNode('peers', 333, 36, 126, 44, 'Other teams', { tag: '04' });
+    addSimpleNode('rpc', 328, 138, 136, 44, 'RPC gateway', { tag: '04' });
+
+    // Datastore node with expandable dual-write migration view
+    const storeG = createSvgEl('g', {
+      class: 'node',
+      'data-node': 'store',
+      role: 'button',
+      tabindex: '0',
+      'aria-label': 'Inspect Datastore and live migration'
+    });
+    storeG.appendChild(createSvgEl('rect', { class: 'n-box', x: 512, y: 82, width: 132, height: 44, rx: 10 }));
+    storeG.appendChild(
+      createSvgEl('rect', { class: 'n-box n-box--mig', x: 512, y: 22, width: 132, height: 104, rx: 10 })
+    );
+    const tablesG = createSvgEl('g', { class: 'tables' });
+    tablesG.appendChild(
+      createSvgEl('text', { class: 'retire-note', x: 578, y: 14, 'text-anchor': 'middle' }, 'safe to delete')
+    );
+    const oldTableG = createSvgEl('g', { class: 'table table--old' });
+    oldTableG.appendChild(createSvgEl('rect', { class: 't-box', x: 522, y: 30, width: 112, height: 24, rx: 6 }));
+    oldTableG.appendChild(createSvgEl('text', { class: 't-label', x: 578, y: 46, 'text-anchor': 'middle' }, 'Old table'));
+    tablesG.appendChild(oldTableG);
+    const newTableG = createSvgEl('g', { class: 'table table--new' });
+    newTableG.appendChild(createSvgEl('rect', { class: 't-box', x: 522, y: 62, width: 112, height: 24, rx: 6 }));
+    newTableG.appendChild(
+      createSvgEl('text', { class: 't-label', x: 578, y: 78, 'text-anchor': 'middle' }, 'New schema')
+    );
+    tablesG.appendChild(newTableG);
+    storeG.appendChild(tablesG);
+    storeG.appendChild(createSvgEl('text', { class: 'n-tag', x: 522, y: 99 }, '02 / 03'));
+    storeG.appendChild(
+      createSvgEl('text', { class: 'n-label', x: 578, y: 112, 'text-anchor': 'middle' }, 'Datastore')
+    );
+    svg.appendChild(storeG);
+    nodeEls.push(storeG);
+
+    addSimpleNode('model', 512, 210, 132, 44, 'Model server', { tag: '05' });
+    addSimpleNode('train', 524, 310, 108, 44, 'Training');
+    addSimpleNode('pager', 340, 310, 112, 44, 'Pager', { tag: '06', pulse: true });
+
+    figure.appendChild(svg);
+
+    const caption = document.createElement('figcaption');
+    caption.className = 'sysmap__cap';
+    caption.setAttribute('aria-live', 'polite');
+    figure.appendChild(caption);
+
+    let activeLayerId = 'all';
+    let retireTimer = null;
+
+    function setLayer(layerId) {
+      const layer = GOOGLE_SYS_LAYERS.find((item) => item.id === layerId) || GOOGLE_SYS_LAYERS[0];
+      activeLayerId = layer.id;
+
+      figure.dataset.activeLayer = layer.id;
+      figure.classList.toggle('mig', Boolean(layer.mig));
+      figure.classList.toggle('is-alert', Boolean(layer.alert));
+      figure.classList.remove('retired');
+      clearTimeout(retireTimer);
+
+      for (const btn of pillButtons) {
+        const isOn = btn.dataset.layer === layer.id;
+        btn.classList.toggle('is-active', isOn);
+        btn.setAttribute('aria-selected', String(isOn));
+      }
+
+      for (const node of nodeEls) {
+        const nodeId = node.getAttribute('data-node') || '';
+        const isOn = layer.nodes.includes(nodeId);
+        node.classList.toggle('on', isOn);
+        node.classList.toggle('alert', isOn && Boolean(layer.alert));
+      }
+
+      for (const edge of edgeEls) {
+        const edgeId = edge.getAttribute('data-edge') || '';
+        const isOn = layer.edges.includes(edgeId);
+        edge.classList.toggle('on', isOn);
+        edge.classList.toggle('alert', isOn && Boolean(layer.alert));
+      }
+
+      caption.textContent = '';
+      const strong = document.createElement('strong');
+      strong.textContent = layer.title;
+      caption.appendChild(strong);
+      caption.appendChild(document.createTextNode(` ${layer.desc}`));
+
+      if (layer.mig) {
+        retireTimer = setTimeout(() => {
+          if (figure.classList.contains('mig')) {
+            figure.classList.add('retired');
+          }
+        }, engine.reduceMotion ? 400 : 2200);
+      }
+    }
+
+    for (const btn of pillButtons) {
+      btn.addEventListener('click', () => {
+        setLayer(btn.dataset.layer || 'all');
+      });
+    }
+
+    for (const node of nodeEls) {
+      const activateNode = () => {
+        const nodeId = node.getAttribute('data-node') || '';
+        if (nodeId === 'store') {
+          setLayer(activeLayerId === '2' ? '3' : '2');
+          return;
+        }
+        const target = GOOGLE_NODE_LAYER_MAP[nodeId] || 'all';
+        setLayer(target);
+      };
+      node.addEventListener('click', activateNode);
+      node.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activateNode();
+        }
+      });
+    }
+
+    setLayer('all');
+    return figure;
+  }
+
+  function renderVisual(visual) {
+    if (visual === 'google-system') {
+      return renderGoogleSystemDiagram();
+    }
+    return null;
+  }
+
+  function revealReply(aMsg, textEl, fullReply, cards, visual, isError) {
+    const appendExtras = () => {
+      const visualEl = renderVisual(visual);
+      if (visualEl) aMsg.appendChild(visualEl);
       const cardsEl = renderInlineCards(cards);
       if (cardsEl) aMsg.appendChild(cardsEl);
       messagesEl.scrollTop = messagesEl.scrollHeight;
+    };
+
+    if (isError || engine.reduceMotion) {
+      renderSafeMarkdown(textEl, fullReply);
+      appendExtras();
       setBusy(false);
       return;
     }
@@ -212,18 +557,16 @@
     const words = fullReply.split(' ');
     let i = 0;
     const timer = setInterval(() => {
-      i += 3;
+      i += 4;
       renderSafeMarkdown(textEl, words.slice(0, i).join(' '));
       messagesEl.scrollTop = messagesEl.scrollHeight;
       if (i >= words.length) {
         clearInterval(timer);
         renderSafeMarkdown(textEl, fullReply);
-        const cardsEl = renderInlineCards(cards);
-        if (cardsEl) aMsg.appendChild(cardsEl);
-        messagesEl.scrollTop = messagesEl.scrollHeight;
+        appendExtras();
         setBusy(false);
       }
-    }, 24);
+    }, 22);
   }
 
   function handleTypingState() {
@@ -336,7 +679,7 @@
         textEl.classList.add('msg__text--error');
         engine.stopThinking('crying');
         history.pop();
-        revealReply(aMsg, textEl, errMsg, [], true);
+        revealReply(aMsg, textEl, errMsg, [], null, true);
         return;
       }
 
@@ -349,7 +692,7 @@
 
       // Thinking stops immediately the instant the answer arrives!
       engine.stopThinking(data.emotion || 'idle');
-      revealReply(aMsg, textEl, replyText, data.cards || [], false);
+      revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false);
     } catch {
       thinkRow.remove();
       const textEl = document.createElement('div');
@@ -362,6 +705,7 @@
         textEl,
         'Connection hiccup — please try again in a moment or email Loc at [locphan2207@gmail.com](mailto:locphan2207@gmail.com).',
         [],
+        null,
         true
       );
     }

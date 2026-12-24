@@ -14,6 +14,8 @@ import {
   type SessionStore,
 } from './store.js';
 
+export type ChatVisual = 'google-system';
+
 export interface ChatCard {
   kicker: string;
   title: string;
@@ -32,6 +34,7 @@ export interface ModelTurnOutput {
   sentiment: Sentiment;
   emotion: Emotion;
   summary: string;
+  visual: ChatVisual | null;
   cards: ChatCard[];
 }
 
@@ -46,10 +49,12 @@ export interface ChatApiResponse {
   emotion: Emotion;
   shouldSave: boolean;
   sessionToken: string;
+  visual: ChatVisual | null;
   cards: ChatCard[];
 }
 
 export const MAX_USER_MESSAGE_CHARS = 500;
+export const MAX_ASSISTANT_REPLY_CHARS = 2500;
 export const MAX_USER_TURNS_PER_SESSION = 12;
 export const CONTEXT_WINDOW_MESSAGES = 8;
 
@@ -64,6 +69,7 @@ const EMOTIONS = [
 ] as const;
 
 const SENTIMENTS = ['positive', 'negative', 'neutral'] as const;
+const VISUALS = ['google-system'] as const;
 
 export const ChatRequestSchema = z.object({
   sessionId: z.string().regex(UUID_V4_REGEX, 'sessionId must be a valid UUID v4'),
@@ -73,7 +79,7 @@ export const ChatRequestSchema = z.object({
     .array(
       z.object({
         role: z.enum(['user', 'assistant']),
-        content: z.string().min(1).max(2000),
+        content: z.string().min(1).max(3000),
       }),
     )
     .min(1)
@@ -85,6 +91,7 @@ const ModelOutputSchema = z.object({
   sentiment: z.enum(SENTIMENTS).default('neutral'),
   emotion: z.enum(EMOTIONS).default('neutral'),
   summary: z.string().default(''),
+  visual: z.string().nullable().optional().default(null),
   cards: z
     .array(
       z.object({
@@ -104,6 +111,7 @@ const VERTEX_RESPONSE_SCHEMA: Schema = {
     sentiment: { type: Type.STRING, enum: [...SENTIMENTS] },
     emotion: { type: Type.STRING, enum: [...EMOTIONS] },
     summary: { type: Type.STRING },
+    visual: { type: Type.STRING, enum: [...VISUALS], nullable: true },
     cards: {
       type: Type.ARRAY,
       items: {
@@ -118,7 +126,7 @@ const VERTEX_RESPONSE_SCHEMA: Schema = {
       },
     },
   },
-  required: ['reply', 'sentiment', 'emotion', 'summary', 'cards'],
+  required: ['reply', 'sentiment', 'emotion', 'summary', 'visual', 'cards'],
 };
 
 export function loadSystemInstruction(rootDir: string): string {
@@ -138,11 +146,13 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
       sentiment: 'neutral',
       emotion: 'surprised',
       summary: 'Fallback response after malformed model output.',
+      visual: null,
       cards: [],
     };
   }
 
   const data = parsed.data;
+  const cleanVisual: ChatVisual | null = data.visual === 'google-system' ? 'google-system' : null;
   const cleanCards: ChatCard[] = data.cards
     .slice(0, 3)
     .map((card) => ({
@@ -154,10 +164,11 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
     .filter((card) => card.title.length > 0 && card.desc.length > 0);
 
   return {
-    reply: data.reply.trim().slice(0, 1500),
+    reply: data.reply.trim().slice(0, MAX_ASSISTANT_REPLY_CHARS),
     sentiment: data.sentiment,
     emotion: data.emotion,
     summary: data.summary.trim().slice(0, 240),
+    visual: cleanVisual,
     cards: cleanCards,
   };
 }
@@ -198,7 +209,7 @@ export class VertexModelClient implements ModelClient {
         systemInstruction: `${input.systemInstruction}\n\nActive on-screen companion character: ${characterLabel}.`,
         responseMimeType: 'application/json',
         responseSchema: VERTEX_RESPONSE_SCHEMA,
-        maxOutputTokens: 512,
+        maxOutputTokens: 1200,
         temperature: 0.5,
       },
     });
@@ -290,7 +301,10 @@ export class ChatService {
     // Keep only the most recent rolling window of turns to bound input token cost.
     const windowedMessages = messages.slice(-CONTEXT_WINDOW_MESSAGES).map((m) => ({
       role: m.role,
-      content: m.role === 'user' ? m.content.trim().slice(0, MAX_USER_MESSAGE_CHARS) : m.content.trim().slice(0, 1500),
+      content:
+        m.role === 'user'
+          ? m.content.trim().slice(0, MAX_USER_MESSAGE_CHARS)
+          : m.content.trim().slice(0, MAX_ASSISTANT_REPLY_CHARS),
     }));
 
     const modelOutput = sanitizeModelOutput(
@@ -329,6 +343,7 @@ export class ChatService {
       emotion: modelOutput.emotion,
       shouldSave,
       sessionToken: issuedToken,
+      visual: modelOutput.visual,
       cards: modelOutput.cards,
     };
   }
