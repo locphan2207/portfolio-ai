@@ -44,10 +44,16 @@ Use ONLY the facts below when answering questions about Loc Phan. Do not invent 
 - **Testing & stability:** Applied unit tests, automation tests, and Crashlytics reports to prevent bugs and crashes.
 
 ## Side Projects
+
+### Featured Recent Projects (2026)
 - **Meridian** — Plain-English stock verdicts built with SvelteKit, TypeScript, and Node.js.
   - URL: `https://meridianstock.app`
 - **Kanji Card** — Tactile paper-like Japanese flashcards built with JavaScript and CSS 3D.
   - URL: `https://kanjicard.app`
+- **Interactive AI Portfolio (`portfolio-ai`)** — This conversational portfolio built with a 6,600-dot 3D Canvas engine, Google Cloud Run, and Cloud Firestore.
+
+### Earlier Experiments (Pre-2026 — keep low-key)
+Only mention these briefly if a visitor specifically asks about older GitHub experiments; do not lead with or heavily promote them.
 - **Data Block** — Browser physics game where you shield a character from falling blocks of data, with hand-rolled collision, gravity, and force in JavaScript and D3.js.
   - URL: `https://locphan2207.github.io/Data-block/`
 - **Track Covid19** — Weekend lockdown project featuring case stats, a world heat map, and per-country history curves (React, Redux, Recharts).

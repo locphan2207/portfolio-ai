@@ -249,10 +249,10 @@
     const CHAR_CYCLE_SEC = 7.5;
     const WAVE_CYCLE_SEC = 6.0;
     let cycleElapsed = 0;
-    let autoShowsChar = true;
+    let autoShowsChar = reduceMotion;
 
     let thinkBlend = 0;
-    let charBlend = 1;
+    let charBlend = reduceMotion ? 1 : 0;
     let headYaw = 0, headPitch = 0, headRoll = 0;
 
     let t = 0.6;
@@ -1185,12 +1185,20 @@
         measureDotWindow();
         if (reduceMotion) requestAnimationFrame(render);
       },
+      setEmotion: (emotion) => {
+        if (isThinkingState) return;
+        const nextEmo = normalizeEmotion(emotion);
+        isTypingLocked = false;
+        activeEmo = nextEmo;
+        onStateChange(getSnapshot());
+        if (reduceMotion) requestAnimationFrame(render);
+      },
       resetToIdle: () => {
         isChatting = false;
         isTypingLocked = false;
         isThinkingState = false;
         cycleElapsed = 0;
-        autoShowsChar = true;
+        autoShowsChar = reduceMotion;
         activeEmo = 'idle';
         onStateChange(getSnapshot());
         measureDotWindow();
