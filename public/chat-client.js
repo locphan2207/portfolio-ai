@@ -447,12 +447,16 @@
     addSimpleNode('train', 524, 310, 108, 44, 'Training');
     addSimpleNode('pager', 340, 310, 112, 44, 'Pager', { tag: '06', pulse: true });
 
-    figure.appendChild(svg);
+    const body = document.createElement('div');
+    body.className = 'sysmap__body';
+    body.appendChild(svg);
 
     const caption = document.createElement('figcaption');
     caption.className = 'sysmap__cap';
     caption.setAttribute('aria-live', 'polite');
-    figure.appendChild(caption);
+    body.appendChild(caption);
+
+    figure.appendChild(body);
 
     let activeLayerId = 'all';
     let retireTimer = null;
