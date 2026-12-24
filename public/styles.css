@@ -139,8 +139,8 @@ body.is-chatting #newChatBtn { display: inline-flex; }
 }
 body.is-chatting .dot-window {
   flex: 0 0 auto;
-  height: clamp(168px, 24vh, 212px);
-  min-height: 168px;
+  height: clamp(248px, 35vh, 320px);
+  min-height: 248px;
   padding-bottom: 6px;
 }
 
@@ -436,8 +436,8 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
 
 @media (max-width: 680px) {
   body.is-chatting .dot-window {
-    height: clamp(152px, 21vh, 180px);
-    min-height: 152px;
+    height: clamp(220px, 31vh, 275px);
+    min-height: 220px;
   }
   body.is-chatting .composer-zone {
     gap: 8px;
@@ -449,8 +449,8 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
 }
 @media (max-height: 640px) {
   body.is-chatting .dot-window {
-    height: 140px;
-    min-height: 140px;
+    height: clamp(165px, 30vh, 200px);
+    min-height: 165px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
