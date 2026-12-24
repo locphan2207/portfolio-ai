@@ -55,7 +55,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     next();
   });
 
-  app.use(express.json({ limit: '16kb' }));
+  app.use(express.json({ limit: '48kb' }));
 
   const store: SessionStore =
     options.store ??
@@ -239,7 +239,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (err && typeof err === 'object' && 'type' in err && err.type === 'entity.too.large') {
-      res.status(413).json({ error: 'Request payload is too large (max 16 KB).' });
+      res.status(413).json({ error: 'Request payload is too large (max 48 KB).' });
       return;
     }
     if (err instanceof SyntaxError) {

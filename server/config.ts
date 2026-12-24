@@ -28,6 +28,8 @@ export interface AppConfig {
 }
 
 const VERIFIED_CARD_URL_PREFIXES = [
+  'https://loc-phan.com',
+  'https://www.loc-phan.com',
   'https://meridianstock.app',
   'https://kanjicard.app',
   'https://locphan2207.github.io/Data-block',

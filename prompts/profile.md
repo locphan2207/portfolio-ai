@@ -7,7 +7,7 @@ Use ONLY the facts below when answering questions about Loc Phan. Do not invent 
 - **Current Role:** Software Engineer at Google (2020–present)
 - **Previous Role:** Software Engineer at Smarkets (May 2018–Feb 2020)
 - **Education:** Computer Engineering
-- **Employer Disclaimer:** Views are Loc's own, not his employer's.
+- **Employer Disclaimer (footer policy):** Views are Loc's own, not his employer's (already shown permanently in the site footer; do not repeat on normal factual answers).
 
 ## Engineering Experience
 
@@ -58,6 +58,7 @@ Use ONLY the facts below when answering questions about Loc Phan. Do not invent 
   - URL: `https://github.com/locphan2207/Emotion-Diary`
 
 ## Contact & Links
+- **Portfolio:** `https://loc-phan.com` (full portfolio website; no standalone resume file is hosted here)
 - **Email:** `locphan2207@gmail.com` (`mailto:locphan2207@gmail.com`)
 - **GitHub:** `@locphan2207` (`https://github.com/locphan2207`)
 - **LinkedIn:** `https://linkedin.com/in/tanloc-phan/`

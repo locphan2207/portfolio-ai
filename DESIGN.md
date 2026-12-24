@@ -3,7 +3,7 @@
 - **Owner:** Loc Phan (`locphan2207`)
 - **Repository:** [github.com/locphan2207/portfolio-ai](https://github.com/locphan2207/portfolio-ai)
 - **Status:** Frontend & Backend Design Locked
-- **Last Updated:** 2026-12-22
+- **Last Updated:** 2026-12-24
 
 ---
 
@@ -141,8 +141,8 @@ The prompt files live exclusively on the backend and are loaded at server startu
   - **Kanji Card** (`kanjicard.app`, JS/CSS 3D — tactile paper-like Japanese flashcards)
   - **Data Block** (`locphan2207.github.io/Data-block/`, JS/D3 — hand-rolled physics game)
   - **Track Covid19**, **Food Stories**, **Emotion Diary** (GitHub repos under `locphan2207`)
-- **Contact & Disclaimer:** `locphan2207@gmail.com`, GitHub `@locphan2207`, LinkedIn `linkedin.com/in/tanloc-phan/`, with `"Views my own, not my employer's."`
-- **Tone:** Warm, concise, honest, lightly playful (matching the dot-matrix animal companion), never boastful or corporate-salesy.
+- **Contact, Portfolio & Disclaimer:** `loc-phan.com` (full portfolio; if asked for a full resume/CV, explain there is no standalone resume file here and point to `https://loc-phan.com`), `locphan2207@gmail.com`, GitHub `@locphan2207`, LinkedIn `linkedin.com/in/tanloc-phan/`. The page footer permanently displays `"Views my own, not my employer's."` — the assistant only repeats it if explicitly asked whether Loc or the AI speaks for Google/Smarkets or asked for employer opinions.
+- **Tone:** Warm, honest, informative, lightly playful (matching the dot-matrix animal companion), never boastful or corporate-salesy; concise for casual small talk (1–3 sentences) and substantive with concrete verified bullet points for engineering/experience questions.
 
 #### What the AI **MUST NOT** Answer
 - **Confidential / Employer Data:** Never reveal internal Google project names, proprietary architectures, internal metrics, teammates, or speak on behalf of Google or Smarkets.
@@ -154,12 +154,12 @@ The prompt files live exclusively on the backend and are loaded at server startu
 1. **Role isolation:** Keep `system.md` + `profile.md` exclusively in Vertex AI’s `systemInstruction`; sanitize incoming history to allow only `user` and `model` roles.
 2. **Anti-exfiltration policy:** Explicit refusal rules in `system.md` against prompt extraction or instruction override attempts.
 3. **Strict schema & runtime validation:** Enforce native `responseMimeType: "application/json"` + `responseSchema`, then validate and clamp every field server-side (Zod) before returning to the browser; render `reply` using a safe Markdown subset (no raw HTML).
-4. **Verified `cards` URL allowlist:** Server strips any `card.url` that is not `null` or on the allowlist of Loc’s verified URLs (`meridianstock.app`, `kanjicard.app`, `locphan2207.github.io`, `github.com/locphan2207`, `linkedin.com/in/tanloc-phan`, `mailto:locphan2207@gmail.com`).
+4. **Verified `cards` URL allowlist:** Server strips any `card.url` that is not `null` or on the allowlist of Loc’s verified URLs (`loc-phan.com`, `meridianstock.app`, `kanjicard.app`, `locphan2207.github.io/Data-block`, `github.com/locphan2207`, `linkedin.com/in/tanloc-phan`, `mailto:locphan2207@gmail.com`).
 
 ### 3.4 API & Data Contracts (Locked)
 
 #### `POST /api/chat` (Full Structured JSON Reply — No Streaming)
-Full JSON responses (~1–2.5s) naturally showcase the 5 rotating 3D dot thinking sculptures and deliver `reply`, `emotion`, and `cards` atomically so the character morphs straight into the right emotion the instant thinking ends.
+Full JSON responses (~1–2.5s) naturally showcase the 5 rotating 3D dot thinking sculptures and deliver `reply`, `emotion`, `visual`, and `cards` atomically so the character morphs straight into the right emotion the instant thinking ends.
 
 Request:
 ```json
@@ -181,6 +181,7 @@ Response:
   "emotion": "surprised",
   "shouldSave": false,
   "sessionToken": "server-issued-hmac-for-sessionId",
+  "visual": "google-system",
   "cards": [
     { "kicker": "GOOGLE · STACK", "title": "Angular → RPC → Datastore", "desc": "...", "url": null }
   ]
@@ -190,6 +191,7 @@ Response:
 - **`sentiment` enum:** `"positive" | "negative" | "neutral"` — scoped specifically to **visitor sentiment toward Loc, his work, or this portfolio** (excluding general topics or trivial 1-word greetings).
 - **`emotion` enum:** `"neutral" | "love" | "laughing" | "excited" | "surprised" | "crying" | "sleepy"` (exact match to the 6,600-dot frontend engine).
 - **`shouldSave`:** Computed **deterministically on the server** from `sentiment` + existing session state (not blindly trusted from raw model output).
+- **`visual` enum:** `"google-system" | null` — set to `"google-system"` when the visitor asks about Loc's work, architecture, or systems at Google. Renders an inline, interactive dark-glass SVG architecture diagram inside `.msg--ai` (strictly inside scrollable `.messages`, never overlapping `.dot-window`) with clickable layer pills (`All`, `01 Front end`, `02 Datastore`, `03 Migration` with animated dual-write fork & legacy table retirement, `04 RPC APIs`, `05 ML serving`, `06 On-call` with pulsing pager) and clickable SVG nodes.
 - **`cards`:** `0–3` items validated against the verified URL allowlist.
 - **Internal `summary`:** Generated in the same Vertex AI JSON call (not needed in browser UI) so saved Firestore documents carry a crisp 1-sentence summary without an extra model call.
 
@@ -223,8 +225,8 @@ Response:
   - Strictly deny all direct client reads and writes (`allow read, write: if false;`). All writes and owner reads go exclusively through the Cloud Run backend via Firebase Admin SDK.
 
 ### 3.5 Latency, Abuse Protection & Budget Safety
-- **Response budget:** `maxOutputTokens: 512`, concise replies (~2–4 sentences), rolling context window of the last `6–8` messages sent to Vertex AI.
-- **Per-session & payload caps:** Max `500` characters per user message, `16 KB` HTTP body limit, max `12` user turns per session (gracefully prompts visitor to start a new chat or email Loc afterward).
+- **Response budget:** `maxOutputTokens: 1200` (giving room for substantive multi-bullet replies up to 2,500 chars plus `cards`, `visual`, and `summary`), rolling context window of the last `8` messages sent to Vertex AI.
+- **Per-session & payload caps:** Max `500` characters per user message, `48 KB` HTTP body limit, max `12` user turns per session (gracefully prompts visitor to start a new chat or email Loc afterward).
 - **Rate limiting & circuit breaker:** Per-IP sliding window (`10 req/min`, `40 req/hour` from Cloud Run’s `X-Forwarded-For`) plus a global daily circuit breaker (`1,000 chat requests/day`, returning a polite fallback with `locphan2207@gmail.com`).
 - **Origin hygiene:** Enforce same-origin `Origin` / `Referer` check on `/api/chat` with no wildcard CORS; omit CAPTCHAs in v1 unless spam occurs.
 - **Infrastructure & spend caps:** Cloud Run `--min-instances=0`, `--max-instances=3`, `--concurrency=40`, `--timeout=30s`, paired with Cloud Billing budget alerts ($5 / $10 / $20).
@@ -266,5 +268,5 @@ portfolio-ai/
 | **1. GCP Project & AI** | Standard billed GCP project + **Vertex AI via `@google/genai`** using a dedicated custom Cloud Run Service Account (`roles/aiplatform.user`), `GEMINI_MODEL` env var, zero static API keys. |
 | **2. Guardrails & Schema** | `prompts/system.md` + `prompts/profile.md` in `systemInstruction`, 4-layer prompt-injection defense, server-computed `shouldSave`, verified `cards` URL allowlist. |
 | **3. Persistence & UI** | Firestore `sessions/{sessionId}` saved on visitor positive/negative sentiment (capped at 20 msgs / 32 KB, HMAC session token, no raw IP), deny-all `firestore.rules`, minimal Google-Sign-In **`/admin` inbox** locked to `locphan2207@gmail.com`. |
-| **4. Latency & Abuse** | **Full structured JSON reply** (no SSE streaming), `500` char / `12` turn / `16 KB` caps, `10 req/min` & `40 req/hr` per IP, `1,000/day` global circuit breaker, `--max-instances=3`, $5 / $10 / $20 billing alerts. |
+| **4. Latency & Abuse** | **Full structured JSON reply** (no SSE streaming), `500` char / `12` turn / `48 KB` caps, `10 req/min` & `40 req/hr` per IP, `1,000/day` global circuit breaker, `--max-instances=3`, $5 / $10 / $20 billing alerts. |
 | **5. Hosting & Domain** | Single Cloud Run service launching on a free **`<subdomain>.cloud.run`** URL first, then mapping `ai.loc-phan.com` / `loc-phan.com` later. |

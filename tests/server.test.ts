@@ -4,7 +4,7 @@ import test from 'node:test';
 import { createApp } from '../server/index.js';
 import { sanitizeCardUrl, type AppConfig } from '../server/config.js';
 import { ChatRateLimiter } from '../server/rate-limit.js';
-import type { ModelClient, ModelTurnOutput } from '../server/chat.js';
+import { sanitizeModelOutput, type ModelClient, type ModelTurnOutput } from '../server/chat.js';
 import {
   computePrimarySentiment,
   isSubstantiveSentiment,
@@ -93,7 +93,9 @@ function makeTestConfig(): AppConfig {
   };
 }
 
-test('sanitizeCardUrl only allows verified profile URLs', () => {
+test('sanitizeCardUrl only allows verified profile URLs including loc-phan.com', () => {
+  assert.equal(sanitizeCardUrl('https://loc-phan.com'), 'https://loc-phan.com/');
+  assert.equal(sanitizeCardUrl('https://www.loc-phan.com'), 'https://www.loc-phan.com/');
   assert.equal(sanitizeCardUrl('https://meridianstock.app'), 'https://meridianstock.app/');
   assert.equal(sanitizeCardUrl('https://kanjicard.app'), 'https://kanjicard.app/');
   assert.equal(
@@ -102,17 +104,52 @@ test('sanitizeCardUrl only allows verified profile URLs', () => {
   );
   assert.equal(sanitizeCardUrl('mailto:locphan2207@gmail.com'), 'mailto:locphan2207@gmail.com');
   assert.equal(sanitizeCardUrl('https://evil.example/phish'), null);
+  assert.equal(sanitizeCardUrl('https://evil-loc-phan.com'), null);
   assert.equal(sanitizeCardUrl('javascript:alert(1)'), null);
   assert.equal(sanitizeCardUrl('http://meridianstock.app'), null);
 });
 
-test('POST /api/chat validates input, sanitizes cards, saves positive sessions, and protects session tokens', async () => {
+test('sanitizeModelOutput validates visual, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
+  const validGoogle = sanitizeModelOutput({
+    reply: 'Loc builds full-stack systems at Google.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    summary: 'Asked about Google systems.',
+    visual: 'google-system',
+    cards: [],
+  });
+  assert.equal(validGoogle.visual, 'google-system');
+
+  const unknownVisual = sanitizeModelOutput({
+    reply: 'Loc worked at Smarkets.',
+    sentiment: 'neutral',
+    emotion: 'neutral',
+    summary: 'Asked about Smarkets.',
+    visual: 'unknown-diagram',
+    cards: [],
+  });
+  assert.equal(unknownVisual.visual, null);
+  assert.equal(unknownVisual.reply, 'Loc worked at Smarkets.');
+
+  const missingVisual = sanitizeModelOutput({
+    reply: 'A'.repeat(2700),
+    sentiment: 'neutral',
+    emotion: 'neutral',
+    summary: 'Long reply test.',
+    cards: [],
+  });
+  assert.equal(missingVisual.visual, null);
+  assert.equal(missingVisual.reply.length, 2500);
+});
+
+test('POST /api/chat validates input, sanitizes cards, handles visual & long multi-turn history, saves positive sessions, and protects session tokens', async () => {
   const store = new MockSessionStore();
   let nextReply: ModelTurnOutput = {
     reply: 'Thank you so much! Loc built Meridian for plain-English stock verdicts.',
     sentiment: 'positive',
     emotion: 'love',
     summary: 'Visitor complimented the portfolio.',
+    visual: null,
     cards: [
       { kicker: 'PROJECT', title: 'Meridian', desc: 'Plain-English stock verdicts', url: 'https://meridianstock.app' },
       { kicker: 'BAD', title: 'Phish', desc: 'Blocked link', url: 'https://phish.example.com' },
@@ -130,7 +167,7 @@ test('POST /api/chat validates input, sanitizes cards, saves positive sessions, 
     config: makeTestConfig(),
     modelClient,
     store,
-    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 5, perHourLimit: 10, dailyLimit: 20 }),
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 10, perHourLimit: 20, dailyLimit: 30 }),
     verifyToken: async (token) => {
       if (token === 'owner-token') {
         return { uid: 'uid-owner', email: 'locphan2207@gmail.com', email_verified: true };
@@ -166,9 +203,11 @@ test('POST /api/chat validates input, sanitizes cards, saves positive sessions, 
     const body1 = (await res1.json()) as {
       shouldSave: boolean;
       sessionToken: string;
+      visual: string | null;
       cards: Array<{ url: string | null }>;
     };
     assert.equal(body1.shouldSave, true);
+    assert.equal(body1.visual, null);
     assert.ok(body1.sessionToken.length >= 32);
     assert.equal(body1.cards[0]?.url, 'https://meridianstock.app/');
     assert.equal(body1.cards[1]?.url, null);
@@ -186,12 +225,15 @@ test('POST /api/chat validates input, sanitizes cards, saves positive sessions, 
     });
     assert.equal(hijackRes.status, 403);
 
-    // 3. Follow-up neutral turn with valid token appends to saved session
+    // 3. Follow-up Google question with a long (~1800 char) assistant reply in history returns visual: 'google-system'
+    const longAssistantHistoryReply =
+      'Here is a detailed breakdown of Loc’s work: ' + 'Angular, distributed SQL, RPC APIs, and ML serving. '.repeat(35);
     nextReply = {
-      reply: 'Loc also worked on React Native at Smarkets.',
+      reply: 'Since 2020 at Google, Loc has engineered across Angular front ends, RPC gateways, distributed SQL migrations, and Two-Tower ML serving.',
       sentiment: 'neutral',
       emotion: 'excited',
-      summary: 'Visitor asked about Smarkets after complimenting the site.',
+      summary: 'Visitor asked about Google systems after complimenting the site.',
+      visual: 'google-system',
       cards: [],
     };
     const res2 = await fetch(`${baseUrl}/api/chat`, {
@@ -203,12 +245,14 @@ test('POST /api/chat validates input, sanitizes cards, saves positive sessions, 
         character: 'cat',
         messages: [
           { role: 'user', content: 'Your 3D dot portfolio is awesome!' },
-          { role: 'assistant', content: 'Thank you so much!' },
-          { role: 'user', content: 'What did he do at Smarkets?' },
+          { role: 'assistant', content: longAssistantHistoryReply },
+          { role: 'user', content: 'What does Loc build at Google?' },
         ],
       }),
     });
     assert.equal(res2.status, 200);
+    const body2 = (await res2.json()) as { visual: string | null };
+    assert.equal(body2.visual, 'google-system');
     assert.equal(store.docs.get(sessionId)?.messageCount, 4);
 
     // 4. Cross-origin request is rejected
