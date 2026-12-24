@@ -131,7 +131,7 @@ The prompt files live exclusively on the backend and are loaded at server startu
 #### What the AI **SHOULD** Answer
 - **Role & Engineering Experience:**
   - **Google (2020–present), Software Engineer:** Angular & AngularDart front ends rolled out behind feature flags; ground-up large-scale datastore design (schema, SQL, indexing, capacity); zero-downtime live schema migrations (dual writes, backfills); versioned Protocol Buffer RPC APIs; Python ML training pipelines and latency-bounded live inference; 3 a.m. on-call pager rotation and runbooks.
-  - **Smarkets (2018–2020), Software Engineer:** Cross-platform React Native mobile app launched to 9,000 users (Redux Saga, REST + live-odds WebSockets), selector/animation performance tuning, Flask + React GPS-vs-IP geofencing, Django + Redis social APIs.
+  - **Smarkets (May 2018–Feb 2020), Software Engineer:** Cross-platform React Native mobile app built from early stages to App Store launch (0 to 9,000 users); Redux Saga for REST API and live-odds WebSocket data flow; animation libraries and styling from mocked designs; granular components and efficient time-complexity Redux selectors to cut re-renders and load times; Flask + React GPS/IP geofencing microservice; Django + Redis social APIs (profiles, posts, comments); unit/automation tests and Crashlytics monitoring.
   - **Education:** Computer Engineering.
 - **Side Projects:**
   - **Meridian** (`meridianstock.app`, SvelteKit/TypeScript/Node — plain-English stock verdicts)
