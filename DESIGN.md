@@ -56,9 +56,9 @@ Each time the page loads, the app randomly selects one of the **2 locked animal 
 
 ```mermaid
 stateDiagram-v2
-    [*] --> CharacterIdle: Page load (random animal)
-    CharacterIdle --> FlyingWave: No keyboard input (~7.5s)
+    [*] --> FlyingWave: Page load (dots curtain first; CharacterIdle if reduced motion)
     FlyingWave --> CharacterIdle: No keyboard input (~6.0s)
+    CharacterIdle --> FlyingWave: No keyboard input (~7.5s)
 
     CharacterIdle --> TypingActive: Keydown / input text
     FlyingWave --> TypingActive: Keydown / input text
@@ -72,18 +72,23 @@ stateDiagram-v2
     TypingActive --> CharacterIdle: Input cleared & blurred (~1.8s)
     TypingActive --> Thinking: Submit message (Enter / Send / Chip)
     CharacterIdle --> Thinking: Click starter chip
+    FlyingWave --> Thinking: Click starter chip
 
     Thinking --> Replying: Backend response arrives (stops immediately)
+    Replying --> SleepyIdle: No chat input (~5.0s)
+    SleepyIdle --> TypingActive: Keydown / input text (wakes immediately)
+    SleepyIdle --> Thinking: Click chip / submit
     Replying --> TypingActive: User starts next message
-    Replying --> CharacterIdle: New chat clicked
+    Replying --> FlyingWave: New chat clicked
+    SleepyIdle --> FlyingWave: New chat clicked
 ```
 
 #### Key Interaction Details
-- **Idle Auto-Cycle:** With no keyboard input and no active chat, all 6,600 dots alternate smoothly between **Character Form** (`7.5s`) and the full-screen **Flying Dots Wave** (`6.0s`).
+- **Curtain-First Load & Idle Auto-Cycle:** On page load (when `prefers-reduced-motion` is not enabled), all 6,600 dots open on the full-screen **Flying Dots Curtain Wave** (`6.0s`) and then rotate smoothly into **Character Form** (`7.5s`), continuing to alternate whenever there is no keyboard input and no active chat. Reduced-motion users start directly in Character Form.
 - **Keyboard Focus & Typing Reaction:** Typing any character immediately pauses the auto-cycle, locks the dots in Character Form, tilts the 3D dot head downward toward the input box, tracks typing progress horizontally, and adds a subtle excited bounce per keystroke.
-  - Neutral typing alternates per typing session between **Excited** (two rounded downward-C `∩ ∩` eyes, sweet small smile, rosy cheeks) and **Sleepy** (drowsy `u u` eyes, drifting dot `Zzz`).
+  - Neutral typing alternates per typing session between **Excited** (two rounded downward-C `∩ ∩` eyes, sweet small smile, rosy cheeks) and **Sleepy** (drowsy `u u` eyes, drifting dot `Zzz`). Typing while in chat-inactivity Sleepy mode always wakes immediately into Excited (or the detected sentiment).
   - Live client-side sentiment detection immediately previews **Love** (beating heart eyes), **Laughing** (`^ ^` eyes + sparkles), **Crying** (drooping eyes + falling dot teardrops), or **Surprised** (`O` eyes + `!`) as positive, negative, funny, or surprising words are typed.
-- **Instant Stop on Answer:** As soon as the backend answer starts arriving, thinking ends immediately and the dots morph straight back into the character holding the emotion returned by the AI.
+- **Instant Stop on Answer & 5-Second Chat Sleepy Idle:** As soon as the backend answer arrives, thinking ends immediately and the dots morph straight back into the character holding the emotion returned by the AI. Once the reply finishes revealing in an active chat, if no new chat input occurs for **5 seconds**, the character smoothly transitions to its **Sleepy** face (`u u` eyes + drifting dot `Zzz`) and wakes immediately as soon as the visitor types, clicks a chip, or submits a message.
 
 ### 2.5 Thinking Animation Rotation (All 5 Animations)
 Every time the AI enters the **Thinking** state, the frontend advances through a **rotation** of all 5 animations (starting from a random offset per page load so visits feel fresh while guaranteeing no back-to-back repeats):
@@ -137,10 +142,12 @@ The prompt files live exclusively on the backend and are loaded at server startu
   - **Smarkets (May 2018–Feb 2020), Software Engineer:** Cross-platform React Native mobile app built from early stages to App Store launch (0 to 9,000 users); Redux Saga for REST API and live-odds WebSocket data flow; animation libraries and styling from mocked designs; granular components and efficient time-complexity Redux selectors to cut re-renders and load times; Flask + React GPS/IP geofencing microservice; Django + Redis social APIs (profiles, posts, comments); unit/automation tests and Crashlytics monitoring.
   - **Education:** Computer Engineering.
 - **Side Projects:**
-  - **Meridian** (`meridianstock.app`, SvelteKit/TypeScript/Node — plain-English stock verdicts)
-  - **Kanji Card** (`kanjicard.app`, JS/CSS 3D — tactile paper-like Japanese flashcards)
-  - **Data Block** (`locphan2207.github.io/Data-block/`, JS/D3 — hand-rolled physics game)
-  - **Track Covid19**, **Food Stories**, **Emotion Diary** (GitHub repos under `locphan2207`)
+  - *Featured Recent Projects (2026 — lead with these):*
+    - **Meridian** (`meridianstock.app`, SvelteKit/TypeScript/Node — plain-English stock verdicts)
+    - **Kanji Card** (`kanjicard.app`, JS/CSS 3D — tactile paper-like Japanese flashcards)
+    - **Interactive AI Portfolio (`portfolio-ai`)** — this conversational portfolio built with a 6,600-dot 3D Canvas engine, Google Cloud Run, and Cloud Firestore
+  - *Earlier Experiments (Pre-2026 — keep low-key; only mention briefly if specifically asked for older GitHub builds):*
+    - **Data Block** (`locphan2207.github.io/Data-block/`, JS/D3), **Track Covid19**, **Food Stories**, **Emotion Diary** (GitHub repos under `locphan2207`)
 - **Contact, Portfolio & Disclaimer:** `loc-phan.com` (full portfolio; if asked for a full resume/CV, explain there is no standalone resume file here and point to `https://loc-phan.com`), `locphan2207@gmail.com`, GitHub `@locphan2207`, LinkedIn `linkedin.com/in/tanloc-phan/`. The page footer permanently displays `"Views my own, not my employer's."` — the assistant only repeats it if explicitly asked whether Loc or the AI speaks for Google/Smarkets or asked for employer opinions.
 - **Tone:** Warm, honest, informative, lightly playful (matching the dot-matrix animal companion), never boastful or corporate-salesy; concise for casual small talk (1–3 sentences) and substantive with concrete verified bullet points for engineering/experience questions.
 

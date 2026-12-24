@@ -63,6 +63,7 @@
     return null;
   }
 
+  const CHAT_SLEEPY_IDLE_MS = 5000;
   let sentimentLabel = '';
   let sessionId = generateUuidV4();
   let sessionToken = undefined;
@@ -72,12 +73,35 @@
   let typingSessionCount = 0;
   let isTypingLocked = false;
   let idleResumeTimer = null;
+  let chatSleepyTimer = null;
+
+  function clearChatSleepyTimer() {
+    clearTimeout(chatSleepyTimer);
+    chatSleepyTimer = null;
+  }
+
+  function scheduleChatSleepyTimer() {
+    clearChatSleepyTimer();
+    if (busy || history.length === 0) return;
+    chatSleepyTimer = setTimeout(() => {
+      chatSleepyTimer = null;
+      if (busy || history.length === 0) return;
+      isTypingLocked = false;
+      sentimentLabel = '';
+      engine.setEmotion('sleepy');
+    }, CHAT_SLEEPY_IDLE_MS);
+  }
 
   function setBusy(nextBusy) {
     busy = nextBusy;
     sendBtn.disabled = nextBusy;
     for (const chip of chipButtons) {
       chip.disabled = nextBusy;
+    }
+    if (nextBusy) {
+      clearChatSleepyTimer();
+    } else {
+      scheduleChatSleepyTimer();
     }
   }
 
@@ -86,6 +110,7 @@
       `emo-${snap.emotion}` +
       (snap.thinking ? ' is-thinking' : '') +
       (snap.isChatting ? ' is-chatting' : '');
+    document.body.dataset.showingCharacter = String(Boolean(snap.showingCharacter));
 
     if (!badgeEl) return;
     if (snap.thinking && snap.thinkMode === 'beacon') {
@@ -593,11 +618,17 @@
   function handleTypingState() {
     if (busy) return;
     clearTimeout(idleResumeTimer);
+    clearChatSleepyTimer();
     const val = input.value;
     if (val.length > 0) {
       if (!isTypingLocked) {
-        typingBaseEmo = (typingSessionCount % 2 === 0) ? 'excited' : 'sleepy';
-        typingSessionCount++;
+        if (engine.getSnapshot().emotion === 'sleepy') {
+          typingBaseEmo = 'excited';
+          typingSessionCount = 1;
+        } else {
+          typingBaseEmo = (typingSessionCount % 2 === 0) ? 'excited' : 'sleepy';
+          typingSessionCount++;
+        }
       }
       isTypingLocked = true;
       const sent = detectSentiment(val);
@@ -613,6 +644,7 @@
       sentimentLabel = '';
       engine.setTyping({ typing: false, progress: 0, emotion: 'idle' });
     }
+    scheduleChatSleepyTimer();
   }
 
   function releaseTypingIfEmpty() {
@@ -623,7 +655,9 @@
       if (input.value.trim().length === 0 && document.activeElement !== input && !busy) {
         isTypingLocked = false;
         sentimentLabel = '';
-        engine.setTyping({ typing: false, progress: 0, emotion: 'idle' });
+        if (engine.getSnapshot().emotion !== 'sleepy') {
+          engine.setTyping({ typing: false, progress: 0, emotion: 'idle' });
+        }
       }
     }, 1800);
   }
@@ -747,6 +781,8 @@
   if (newChatBtn) {
     newChatBtn.addEventListener('click', () => {
       if (busy) return;
+      clearTimeout(idleResumeTimer);
+      clearChatSleepyTimer();
       sessionId = generateUuidV4();
       sessionToken = undefined;
       history = [];
