@@ -9,9 +9,73 @@
   'use strict';
 
   const MAX_USER_MESSAGE_CHARS = 500;
+  const MAX_FOLLOW_UPS = 3;
+  const MAX_FOLLOW_UP_CHARS = 72;
   const DEFAULT_CHAT_TIMEOUT_MS = 28000;
   const OWNER_EMAIL = 'locphan2207@gmail.com';
   const VALID_CHARACTERS = new Set(['cat', 'reindeer']);
+
+  const DEFAULT_STARTER_CHIPS = [
+    { label: 'Google systems', prompt: 'What does Loc build at Google?' },
+    { label: 'Side projects', prompt: "Show me Loc's side projects." },
+    { label: 'Work at Smarkets', prompt: 'What did Loc build at Smarkets?' },
+    { label: 'Get in touch', prompt: 'How can I contact Loc?' }
+  ];
+
+  function getFeaturedProjectAction(card) {
+    if (!card || typeof card !== 'object') return null;
+    const title = typeof card.title === 'string' ? card.title.trim() : '';
+    const url = typeof card.url === 'string' ? card.url.trim().toLowerCase() : '';
+
+    if (url.startsWith('https://meridianstock.app') || /\bmeridian\b/i.test(title)) {
+      return {
+        id: 'meridian',
+        label: "Ask how it's built",
+        prompt: 'How is Meridian built?'
+      };
+    }
+    if (url.startsWith('https://kanjicard.app') || /\bkanji\s*card\b/i.test(title)) {
+      return {
+        id: 'kanji-card',
+        label: "Ask how it's built",
+        prompt: 'How is Kanji Card built?'
+      };
+    }
+    if (
+      /portfolio-ai|interactive ai portfolio|\bai portfolio\b/i.test(title) ||
+      url.startsWith('https://loc-phan.cloud.run')
+    ) {
+      return {
+        id: 'portfolio-ai',
+        label: "Ask how it's built",
+        prompt: 'How is portfolio-ai built?'
+      };
+    }
+    return null;
+  }
+
+  function sanitizeFollowUpChips(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const clean = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const normalized = item
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, MAX_FOLLOW_UP_CHARS)
+        .trim();
+      if (!normalized) continue;
+      const key = normalized.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      clean.push(normalized);
+      if (clean.length >= MAX_FOLLOW_UPS) break;
+    }
+    return clean;
+  }
 
   function sanitizePrompt(raw) {
     if (typeof raw !== 'string') return '';
@@ -127,8 +191,12 @@
 
   window.__portfolioClientHelpers = {
     MAX_USER_MESSAGE_CHARS,
+    MAX_FOLLOW_UPS,
+    MAX_FOLLOW_UP_CHARS,
     DEFAULT_CHAT_TIMEOUT_MS,
     OWNER_EMAIL,
+    getFeaturedProjectAction,
+    sanitizeFollowUpChips,
     sanitizePrompt,
     parseCharacterParam,
     parseUrlParams,
@@ -146,7 +214,16 @@
   const messagesEl = document.getElementById('messages');
   const sendBtn = document.getElementById('sendBtn');
   const newChatBtn = document.getElementById('newChatBtn');
-  const chipButtons = Array.from(document.querySelectorAll('#starterChips .chip'));
+  const chipsEl = document.getElementById('starterChips');
+  const initialChipButtons = Array.from(document.querySelectorAll('#starterChips .chip'));
+  const starterChips = initialChipButtons.length > 0
+    ? initialChipButtons.map((chip) => ({
+        label: (chip.textContent || '').trim(),
+        prompt: chip.getAttribute('data-q') || (chip.textContent || '').trim()
+      }))
+    : DEFAULT_STARTER_CHIPS;
+  let currentChipButtons = [...initialChipButtons];
+  let projectAskButtons = [];
 
   if (!canvas || !form || !input || !messagesEl || !sendBtn) return;
 
@@ -224,8 +301,11 @@
   function setBusy(nextBusy) {
     busy = nextBusy;
     sendBtn.disabled = nextBusy;
-    for (const chip of chipButtons) {
+    for (const chip of currentChipButtons) {
       chip.disabled = nextBusy;
+    }
+    for (const btn of projectAskButtons) {
+      btn.disabled = nextBusy;
     }
     if (nextBusy) {
       clearChatSleepyTimer();
@@ -342,9 +422,13 @@
 
     for (const card of cards) {
       const hasUrl = typeof card.url === 'string' && card.url.length > 0;
-      const el = document.createElement(hasUrl ? 'a' : 'div');
-      el.className = 'icard';
-      if (hasUrl) {
+      const projectAction = getFeaturedProjectAction(card);
+      const isProjectCard = Boolean(projectAction);
+      const el = document.createElement(hasUrl && !isProjectCard ? 'a' : 'div');
+      el.className = isProjectCard ? 'icard icard--project' : 'icard';
+      if (isProjectCard && projectAction) {
+        el.dataset.project = projectAction.id;
+      } else if (hasUrl) {
         el.href = card.url;
         if (card.url.startsWith('https://')) {
           el.target = '_blank';
@@ -367,6 +451,39 @@
       desc.className = 'icard__d';
       desc.textContent = card.desc;
       el.appendChild(desc);
+
+      if (isProjectCard && projectAction) {
+        const actions = document.createElement('div');
+        actions.className = 'icard__actions';
+
+        const askBtn = document.createElement('button');
+        askBtn.type = 'button';
+        askBtn.className = 'icard__ask-btn';
+        askBtn.dataset.prompt = projectAction.prompt;
+        askBtn.setAttribute('data-prompt', projectAction.prompt);
+        askBtn.setAttribute('aria-label', projectAction.prompt);
+        askBtn.textContent = projectAction.label;
+        askBtn.disabled = busy;
+        askBtn.addEventListener('click', () => {
+          void sendPrompt(projectAction.prompt);
+        });
+        projectAskButtons.push(askBtn);
+        actions.appendChild(askBtn);
+
+        if (hasUrl) {
+          const extLink = document.createElement('a');
+          extLink.className = 'icard__link';
+          extLink.href = card.url;
+          if (card.url.startsWith('https://')) {
+            extLink.target = '_blank';
+            extLink.rel = 'noopener noreferrer';
+          }
+          extLink.textContent = 'Visit site ↗';
+          actions.appendChild(extLink);
+        }
+
+        el.appendChild(actions);
+      }
 
       grid.appendChild(el);
     }
@@ -982,6 +1099,7 @@
 
       // Thinking stops immediately the instant the answer arrives!
       engine.stopThinking(data.emotion || 'idle');
+      updateFollowUpChips(data.followUps);
       revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false);
     } catch (err) {
       thinkRow.remove();
@@ -1000,6 +1118,45 @@
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
       }
+    }
+  }
+
+  function renderChipRow(items, mode) {
+    if (!chipsEl) return;
+    chipsEl.textContent = '';
+    chipsEl.dataset.mode = mode;
+    chipsEl.setAttribute(
+      'aria-label',
+      mode === 'followup' ? 'Suggested follow-up questions' : 'Suggested prompts'
+    );
+    currentChipButtons = [];
+
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = mode === 'followup' ? 'chip chip--followup' : 'chip';
+      btn.dataset.q = item.prompt;
+      btn.setAttribute('data-q', item.prompt);
+      btn.textContent = item.label;
+      btn.disabled = busy;
+      btn.addEventListener('click', () => {
+        void sendPrompt(item.prompt);
+      });
+      chipsEl.appendChild(btn);
+      currentChipButtons.push(btn);
+    }
+    chipsEl.scrollLeft = 0;
+  }
+
+  function updateFollowUpChips(rawFollowUps) {
+    const clean = sanitizeFollowUpChips(rawFollowUps);
+    if (clean.length > 0) {
+      renderChipRow(
+        clean.map((q) => ({ label: q, prompt: q })),
+        'followup'
+      );
+    } else {
+      renderChipRow(starterChips, 'starter');
     }
   }
 
@@ -1044,7 +1201,10 @@
     void sendPrompt(input.value);
   });
 
-  document.querySelectorAll('.chip').forEach((chip) => {
+  if (chipsEl) {
+    chipsEl.dataset.mode = 'starter';
+  }
+  currentChipButtons.forEach((chip) => {
     chip.addEventListener('click', () => {
       void sendPrompt(chip.getAttribute('data-q') || chip.textContent || '');
     });
@@ -1059,11 +1219,13 @@
       sessionId = generateUuidV4();
       sessionToken = undefined;
       history = [];
+      projectAskButtons = [];
       isTypingLocked = false;
       sentimentLabel = '';
       messagesEl.textContent = '';
       messagesEl.scrollTop = 0;
       syncMessagesTopFade();
+      renderChipRow(starterChips, 'starter');
       engine.resetToIdle();
       if (window.history && typeof window.history.replaceState === 'function' && window.location) {
         const cleanedUrl = buildNewChatUrl(window.location.href);

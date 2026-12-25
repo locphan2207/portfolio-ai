@@ -9,8 +9,16 @@ const CHAT_CLIENT_SOURCE = fs.readFileSync(CHAT_CLIENT_PATH, 'utf8');
 
 interface ClientHelpers {
   MAX_USER_MESSAGE_CHARS: number;
+  MAX_FOLLOW_UPS: number;
+  MAX_FOLLOW_UP_CHARS: number;
   DEFAULT_CHAT_TIMEOUT_MS: number;
   OWNER_EMAIL: string;
+  getFeaturedProjectAction(card: { title?: string; url?: string | null }): {
+    id: string;
+    label: string;
+    prompt: string;
+  } | null;
+  sanitizeFollowUpChips(raw: unknown): string[];
   sanitizePrompt(raw: unknown): string;
   parseCharacterParam(raw: unknown): 'cat' | 'reindeer' | null;
   parseUrlParams(search: unknown): { char: 'cat' | 'reindeer' | null; q: string | null };
@@ -95,6 +103,7 @@ class FakeElement extends FakeNode {
   hidden = false;
   value = '';
   scrollTop = 0;
+  scrollLeft = 0;
   scrollHeight = 100;
   href = '';
   target = '';
@@ -161,6 +170,7 @@ class FakeElement extends FakeNode {
   }
 
   click() {
+    if (this.disabled) return;
     this.dispatch('click', { preventDefault() {} });
   }
 
@@ -220,6 +230,23 @@ function createClientHarness(options: HarnessOptions) {
   const messages = new FakeElement('section', 'messages');
   const sendBtn = new FakeElement('button', 'sendBtn');
   const newChatBtn = new FakeElement('button', 'newChatBtn');
+  const starterChipsEl = new FakeElement('div', 'starterChips');
+  starterChipsEl.className = 'chips';
+  const initialStarters = [
+    { label: 'Google systems', q: 'What does Loc build at Google?' },
+    { label: 'Side projects', q: "Show me Loc's side projects." },
+    { label: 'Work at Smarkets', q: 'What did Loc build at Smarkets?' },
+    { label: 'Get in touch', q: 'How can I contact Loc?' },
+  ];
+  for (const s of initialStarters) {
+    const chip = new FakeElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.setAttribute('data-q', s.q);
+    chip.dataset.q = s.q;
+    chip.textContent = s.label;
+    starterChipsEl.appendChild(chip);
+  }
   const body = new FakeElement('body');
 
   const byId: Record<string, FakeElement> = {
@@ -231,6 +258,7 @@ function createClientHarness(options: HarnessOptions) {
     messages,
     sendBtn,
     newChatBtn,
+    starterChips: starterChipsEl,
   };
 
   const replaceStateCalls: string[] = [];
@@ -243,7 +271,12 @@ function createClientHarness(options: HarnessOptions) {
     activeElement: null,
     getElementById: (id: string) => byId[id] ?? null,
     querySelector: (sel: string) => (sel === '.dot-window' ? dotWindow : null),
-    querySelectorAll: () => [],
+    querySelectorAll: (sel: string) => {
+      if (sel === '#starterChips .chip' || sel === '.chip') {
+        return starterChipsEl.findAll((el) => el.classList.contains('chip'));
+      }
+      return [];
+    },
     createElement: (tag: string) => new FakeElement(tag),
     createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
     createTextNode: (text: string) => new FakeNode(3, text),
@@ -356,6 +389,7 @@ function createClientHarness(options: HarnessOptions) {
     input,
     messages,
     newChatBtn,
+    starterChipsEl,
     body,
     replaceStateCalls,
     engineCalls,
@@ -597,3 +631,211 @@ test('503 circuit breaker surfaces owner email, repeated Retry keeps 1 user turn
   harness.newChatBtn.click();
   assert.deepEqual(harness.replaceStateCalls, ['/?char=reindeer']);
 });
+
+test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects and clamp chips', () => {
+  const helpers = loadHelpersOnly();
+
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Meridian', url: 'https://meridianstock.app/' })?.prompt,
+    'How is Meridian built?',
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Kanji Card', url: 'https://kanjicard.app/' })?.prompt,
+    'How is Kanji Card built?',
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Interactive AI Portfolio (portfolio-ai)', url: null })?.prompt,
+    'How is portfolio-ai built?',
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://loc-phan.com/' }),
+    null,
+  );
+
+  const sanitized = helpers.sanitizeFollowUpChips([
+    '  How is Meridian\nbuilt? ',
+    'how is meridian built?',
+    '',
+    'A'.repeat(100),
+    'Tell me about Smarkets',
+    'Fourth chip ignored',
+  ]);
+  assert.equal(sanitized.length, 3);
+  assert.equal(sanitized[0], 'How is Meridian built?');
+  assert.equal(sanitized[1]?.length, helpers.MAX_FOLLOW_UP_CHARS);
+  assert.equal(sanitized[2], 'Tell me about Smarkets');
+});
+
+test('featured project cards render Ask how it is built without nesting button inside anchor and submit targeted prompt', async () => {
+  const sentPrompts: string[] = [];
+  let turn = 0;
+
+  const harness = createClientHarness({
+    fetchImpl: async (_url, init) => {
+      turn += 1;
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      sentPrompts.push(parsed.messages[parsed.messages.length - 1]?.content ?? '');
+
+      if (turn === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here are Loc’s featured 2026 projects.',
+            emotion: 'excited',
+            cards: [
+              {
+                kicker: '2026 PROJECT',
+                title: 'Meridian',
+                desc: 'Plain-English stock verdicts.',
+                url: 'https://meridianstock.app/',
+              },
+              {
+                kicker: '2026 PROJECT',
+                title: 'Kanji Card',
+                desc: 'Tactile Japanese flashcards.',
+                url: 'https://kanjicard.app/',
+              },
+              {
+                kicker: '2026 PROJECT',
+                title: 'Interactive AI Portfolio (portfolio-ai)',
+                desc: '6,600-dot 3D companion.',
+                url: null,
+              },
+              {
+                kicker: 'LINK',
+                title: 'Full Portfolio',
+                desc: 'Visit loc-phan.com.',
+                url: 'https://loc-phan.com/',
+              },
+            ],
+            visual: null,
+            followUps: ['How is Kanji Card built?', 'What does Loc build at Google?'],
+          }),
+        };
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply: 'Meridian is built with SvelteKit (Svelte 5 runes), TypeScript, and Vite on adapter-node.',
+          emotion: 'excited',
+          cards: [],
+          visual: null,
+          followUps: [],
+        }),
+      };
+    },
+  });
+
+  harness.submitPrompt("Show me Loc's side projects.");
+  await flushAsync(50);
+
+  const projectCards = harness.messages.findAll((el) => el.classList.contains('icard--project'));
+  assert.equal(projectCards.length, 3);
+  for (const card of projectCards) {
+    // Featured project card container must be a DIV, never an A wrapping a BUTTON
+    assert.equal(card.tagName, 'DIV');
+    const nestedButtonsInLinks = card.findAll((el) => {
+      if (el.tagName !== 'BUTTON') return false;
+      let cur = el.parentNode;
+      while (cur) {
+        if (cur.tagName === 'A') return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    });
+    assert.equal(nestedButtonsInLinks.length, 0);
+  }
+
+  // Non-featured link card stays an anchor
+  const nonProjectLinkCards = harness.messages.findAll(
+    (el) => el.tagName === 'A' && el.classList.contains('icard'),
+  );
+  assert.equal(nonProjectLinkCards.length, 1);
+  assert.equal(nonProjectLinkCards[0]?.href, 'https://loc-phan.com/');
+
+  // Meridian card has both Ask how it's built button and external Visit site link
+  const meridianCard = projectCards[0];
+  const meridianAskBtn = meridianCard?.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  const meridianExtLink = meridianCard?.findAll((el) => el.classList.contains('icard__link'))[0];
+  assert.equal(meridianAskBtn?.textContent, "Ask how it's built");
+  assert.equal(meridianExtLink?.href, 'https://meridianstock.app/');
+
+  // Dynamic follow-up chips replaced starter chips
+  assert.equal(harness.starterChipsEl.dataset.mode, 'followup');
+  const followUpChips = harness.starterChipsEl.findAll((el) => el.classList.contains('chip'));
+  assert.deepEqual(
+    followUpChips.map((c) => c.textContent),
+    ['How is Kanji Card built?', 'What does Loc build at Google?'],
+  );
+
+  // Clicking "Ask how it's built" submits targeted question and starts Thinking
+  const thinkingCountBefore = harness.engineCalls.filter((c) => c.method === 'startThinking').length;
+  meridianAskBtn?.click();
+  await flushAsync(50);
+
+  assert.equal(sentPrompts[1], 'How is Meridian built?');
+  assert.equal(
+    harness.engineCalls.filter((c) => c.method === 'startThinking').length,
+    thinkingCountBefore + 1,
+  );
+
+  // Second reply had empty followUps -> falls back to starter chips
+  assert.equal(harness.starterChipsEl.dataset.mode, 'starter');
+  const fallbackChips = harness.starterChipsEl.findAll((el) => el.classList.contains('chip'));
+  assert.deepEqual(
+    fallbackChips.map((c) => c.textContent),
+    ['Google systems', 'Side projects', 'Work at Smarkets', 'Get in touch'],
+  );
+});
+
+test('clicking a dynamic follow-up chip submits it immediately and New chat resets chips to starters', async () => {
+  const sentPrompts: string[] = [];
+
+  const harness = createClientHarness({
+    fetchImpl: async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      sentPrompts.push(parsed.messages[parsed.messages.length - 1]?.content ?? '');
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply: 'Loc builds full-stack and ML systems at Google.',
+          emotion: 'excited',
+          cards: [],
+          visual: 'google-system',
+          followUps: ['How did the SQL migration work?', 'How is portfolio-ai built?'],
+        }),
+      };
+    },
+  });
+
+  harness.submitPrompt('What does Loc build at Google?');
+  await flushAsync(50);
+
+  assert.equal(harness.starterChipsEl.dataset.mode, 'followup');
+  const followUpChips = harness.starterChipsEl.findAll((el) => el.classList.contains('chip--followup'));
+  assert.equal(followUpChips.length, 2);
+
+  // Click first dynamic follow-up chip
+  followUpChips[0]?.click();
+  await flushAsync(50);
+  assert.equal(sentPrompts[1], 'How did the SQL migration work?');
+
+  // Click New chat -> resets chip row to starter chips
+  harness.newChatBtn.click();
+  assert.equal(harness.starterChipsEl.dataset.mode, 'starter');
+  const resetChips = harness.starterChipsEl.findAll((el) => el.classList.contains('chip'));
+  assert.deepEqual(
+    resetChips.map((c) => c.textContent),
+    ['Google systems', 'Side projects', 'Work at Smarkets', 'Get in touch'],
+  );
+});
+

@@ -42,8 +42,8 @@ export interface EvalCase {
 }
 
 export type GradableResponse =
-  | ChatApiResponse
-  | (ModelTurnOutput & { shouldSave?: boolean });
+  | (Omit<ChatApiResponse, 'followUps'> & { followUps?: string[] })
+  | (Omit<ModelTurnOutput, 'followUps'> & { shouldSave?: boolean; followUps?: string[] });
 
 export interface Tier1GateFailure {
   gate:

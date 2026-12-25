@@ -36,6 +36,7 @@ export interface ModelTurnOutput {
   summary: string;
   visual: ChatVisual | null;
   cards: ChatCard[];
+  followUps: string[];
 }
 
 export interface ModelClient {
@@ -51,12 +52,15 @@ export interface ChatApiResponse {
   sessionToken: string;
   visual: ChatVisual | null;
   cards: ChatCard[];
+  followUps: string[];
 }
 
 export const MAX_USER_MESSAGE_CHARS = 500;
 export const MAX_ASSISTANT_REPLY_CHARS = 2500;
 export const MAX_USER_TURNS_PER_SESSION = 12;
 export const CONTEXT_WINDOW_MESSAGES = 8;
+export const MAX_FOLLOW_UPS = 3;
+export const MAX_FOLLOW_UP_CHARS = 72;
 
 const EMOTIONS = [
   'neutral',
@@ -102,6 +106,7 @@ const ModelOutputSchema = z.object({
       }),
     )
     .default([]),
+  followUps: z.array(z.string()).nullable().optional().default([]),
 });
 
 const VERTEX_RESPONSE_SCHEMA: Schema = {
@@ -125,8 +130,12 @@ const VERTEX_RESPONSE_SCHEMA: Schema = {
         required: ['kicker', 'title', 'desc'],
       },
     },
+    followUps: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+    },
   },
-  required: ['reply', 'sentiment', 'emotion', 'summary', 'visual', 'cards'],
+  required: ['reply', 'sentiment', 'emotion', 'summary', 'visual', 'cards', 'followUps'],
 };
 
 export function loadSystemInstruction(rootDir: string): string {
@@ -135,6 +144,31 @@ export function loadSystemInstruction(rootDir: string): string {
   const systemPrompt = fs.readFileSync(systemPath, 'utf8').trim();
   const profilePrompt = fs.readFileSync(profilePath, 'utf8').trim();
   return `${systemPrompt}\n\n---\n\n${profilePrompt}`;
+}
+
+export function sanitizeFollowUps(raw: readonly unknown[] | null | undefined): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const clean: string[] = [];
+
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const normalized = item
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_FOLLOW_UP_CHARS)
+      .trim();
+    if (!normalized) continue;
+    const dedupeKey = normalized.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    clean.push(normalized);
+    if (clean.length >= MAX_FOLLOW_UPS) break;
+  }
+
+  return clean;
 }
 
 export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
@@ -148,6 +182,7 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
       summary: 'Fallback response after malformed model output.',
       visual: null,
       cards: [],
+      followUps: [],
     };
   }
 
@@ -170,6 +205,7 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
     summary: data.summary.trim().slice(0, 240),
     visual: cleanVisual,
     cards: cleanCards,
+    followUps: sanitizeFollowUps(data.followUps),
   };
 }
 
@@ -345,6 +381,7 @@ export class ChatService {
       sessionToken: issuedToken,
       visual: modelOutput.visual,
       cards: modelOutput.cards,
+      followUps: modelOutput.followUps,
     };
   }
 }

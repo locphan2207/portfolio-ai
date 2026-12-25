@@ -415,10 +415,64 @@ body.is-chatting .messages-wrap { display: flex; }
   gap: 4px;
   transition: border-color 180ms ease, transform 180ms var(--ease);
 }
-a.icard:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+a.icard:hover,
+.icard--project:hover { border-color: var(--border-hi); transform: translateY(-2px); }
 .icard__k { font-family: var(--mono); font-size: 0.64rem; color: var(--accent); letter-spacing: 0.07em; }
 .icard__t { font-size: 0.9rem; font-weight: 550; color: #fff; }
 .icard__d { font-size: 0.78rem; line-height: 1.44; color: var(--muted); }
+.icard--project .icard__d { flex: 1; }
+.icard__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.icard__ask-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 520;
+  color: #dcebff;
+  background: rgba(104, 168, 255, 0.14);
+  border: 1px solid rgba(104, 168, 255, 0.34);
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease, transform 180ms var(--ease);
+}
+.icard__ask-btn:hover:not(:disabled) {
+  background: rgba(104, 168, 255, 0.24);
+  border-color: rgba(130, 185, 255, 0.62);
+  color: #fff;
+  transform: translateY(-1px);
+}
+.icard__ask-btn:focus-visible,
+.icard__link:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.icard__ask-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+.icard__link {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  color: var(--muted);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition: color 180ms ease, border-color 180ms ease, background 180ms ease;
+}
+.icard__link:hover {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.05);
+}
 
 /* ── Inline Interactive Google System Diagram ── */
 .sysmap-card {
@@ -757,7 +811,17 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
   transition: border-color 200ms var(--ease), color 200ms var(--ease), transform 200ms var(--ease), opacity 180ms ease;
 }
 .chip:hover:not(:disabled) { border-color: rgba(104, 168, 255, 0.5); color: var(--text); transform: translateY(-1px); }
+.chip:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .chip:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.chip--followup {
+  border-color: rgba(104, 168, 255, 0.24);
+  color: #cfe0f8;
+  animation: chipIn 220ms var(--ease) both;
+}
+@keyframes chipIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 .footer-note {
   margin: 0;
@@ -783,6 +847,16 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
   body.is-chatting .chip {
     padding: 5px 11px;
     font-size: 0.78rem;
+  }
+  .inline-cards {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .icard {
+    padding: 10px 12px;
+  }
+  .icard__actions {
+    gap: 5px;
   }
   .sysmap-card {
     padding: 10px 11px 11px;

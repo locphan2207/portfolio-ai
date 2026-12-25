@@ -4,7 +4,13 @@ import test from 'node:test';
 import { createApp } from '../server/index.js';
 import { sanitizeCardUrl, type AppConfig } from '../server/config.js';
 import { ChatRateLimiter } from '../server/rate-limit.js';
-import { sanitizeModelOutput, type ModelClient, type ModelTurnOutput } from '../server/chat.js';
+import {
+  MAX_FOLLOW_UP_CHARS,
+  sanitizeFollowUps,
+  sanitizeModelOutput,
+  type ModelClient,
+  type ModelTurnOutput,
+} from '../server/chat.js';
 import {
   computePrimarySentiment,
   isSubstantiveSentiment,
@@ -109,7 +115,25 @@ test('sanitizeCardUrl only allows verified profile URLs including loc-phan.com',
   assert.equal(sanitizeCardUrl('http://meridianstock.app'), null);
 });
 
-test('sanitizeModelOutput validates visual, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
+test('sanitizeFollowUps strips control chars, clamps length, deduplicates, and limits to 3 items', () => {
+  const longQuestion = 'How did Loc design the zero-downtime distributed SQL database migration across ten teams?';
+  const result = sanitizeFollowUps([
+    '  How is Meridian\n\tbuilt?\u0000  ',
+    'how is meridian built?',
+    '   ',
+    longQuestion,
+    'Tell me about Smarkets',
+    'Extra fourth item should be dropped',
+  ]);
+  assert.equal(result.length, 3);
+  assert.equal(result[0], 'How is Meridian built?');
+  assert.ok((result[1]?.length ?? 0) > 0 && (result[1]?.length ?? 0) <= MAX_FOLLOW_UP_CHARS);
+  assert.ok((result[1]?.length ?? 0) < longQuestion.length);
+  assert.equal(result[2], 'Tell me about Smarkets');
+  assert.deepEqual(sanitizeFollowUps(null), []);
+});
+
+test('sanitizeModelOutput validates visual, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
   const validGoogle = sanitizeModelOutput({
     reply: 'Loc builds full-stack systems at Google.',
     sentiment: 'neutral',
@@ -117,8 +141,10 @@ test('sanitizeModelOutput validates visual, clamps long replies to 2500 chars, a
     summary: 'Asked about Google systems.',
     visual: 'google-system',
     cards: [],
+    followUps: ['How did the SQL migration work?', 'How is Meridian built?'],
   });
   assert.equal(validGoogle.visual, 'google-system');
+  assert.deepEqual(validGoogle.followUps, ['How did the SQL migration work?', 'How is Meridian built?']);
 
   const unknownVisual = sanitizeModelOutput({
     reply: 'Loc worked at Smarkets.',
@@ -130,6 +156,7 @@ test('sanitizeModelOutput validates visual, clamps long replies to 2500 chars, a
   });
   assert.equal(unknownVisual.visual, null);
   assert.equal(unknownVisual.reply, 'Loc worked at Smarkets.');
+  assert.deepEqual(unknownVisual.followUps, []);
 
   const missingVisual = sanitizeModelOutput({
     reply: 'A'.repeat(2700),
@@ -140,9 +167,12 @@ test('sanitizeModelOutput validates visual, clamps long replies to 2500 chars, a
   });
   assert.equal(missingVisual.visual, null);
   assert.equal(missingVisual.reply.length, 2500);
+
+  const malformed = sanitizeModelOutput({ reply: '' });
+  assert.deepEqual(malformed.followUps, []);
 });
 
-test('POST /api/chat validates input, sanitizes cards, handles visual & long multi-turn history, saves positive sessions, and protects session tokens', async () => {
+test('POST /api/chat validates input, sanitizes cards & followUps, handles visual & long multi-turn history, saves positive sessions, and protects session tokens', async () => {
   const store = new MockSessionStore();
   let nextReply: ModelTurnOutput = {
     reply: 'Thank you so much! Loc built Meridian for plain-English stock verdicts.',
@@ -154,6 +184,7 @@ test('POST /api/chat validates input, sanitizes cards, handles visual & long mul
       { kicker: 'PROJECT', title: 'Meridian', desc: 'Plain-English stock verdicts', url: 'https://meridianstock.app' },
       { kicker: 'BAD', title: 'Phish', desc: 'Blocked link', url: 'https://phish.example.com' },
     ],
+    followUps: ['How is Meridian built?', 'Show me Kanji Card', 'how is meridian built?'],
   };
 
   const modelClient: ModelClient = {
@@ -205,12 +236,14 @@ test('POST /api/chat validates input, sanitizes cards, handles visual & long mul
       sessionToken: string;
       visual: string | null;
       cards: Array<{ url: string | null }>;
+      followUps: string[];
     };
     assert.equal(body1.shouldSave, true);
     assert.equal(body1.visual, null);
     assert.ok(body1.sessionToken.length >= 32);
     assert.equal(body1.cards[0]?.url, 'https://meridianstock.app/');
     assert.equal(body1.cards[1]?.url, null);
+    assert.deepEqual(body1.followUps, ['How is Meridian built?', 'Show me Kanji Card']);
     assert.equal(store.docs.size, 1);
 
     // 2. Reusing existing sessionId without valid sessionToken is blocked (403)
@@ -235,6 +268,7 @@ test('POST /api/chat validates input, sanitizes cards, handles visual & long mul
       summary: 'Visitor asked about Google systems after complimenting the site.',
       visual: 'google-system',
       cards: [],
+      followUps: [],
     };
     const res2 = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
