@@ -37,6 +37,7 @@ publish the screenshots as a private Artifact page (no one can open a path in yo
 put the Artifact link in the PR and your report.
 Backend / API / prompts: run typecheck, build, and tests; verify structured JSON output
 (reply, sentiment, emotion, shouldSave), guardrails/refusals, and Firestore persistence logic.
+If prompts/ or server/chat.ts changed, run `npm run eval` (local in-memory mode or `--url=https://loc-phan.cloud.run`) and include the scorecard meeting `evals/rubric.md` (100% Tier 1, Tier 2 avg >= 4.0, no case < 3).
 Firestore rules: run an independent read-only security audit (score >= 4/5) before releasing.
 Deploy: deploy via gcloud to Cloud Run (and release audited firestore.rules if changed), verify
 the live URL and health/chat endpoints, and report the live URL.

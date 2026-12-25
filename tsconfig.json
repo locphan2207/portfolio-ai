@@ -12,6 +12,6 @@
     "forceConsistentCasingInFileNames": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["server/**/*.ts", "tests/**/*.ts"],
+  "include": ["server/**/*.ts", "tests/**/*.ts", "evals/**/*.ts"],
   "exclude": ["node_modules", "dist", "public"]
 }
