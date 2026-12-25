@@ -172,6 +172,13 @@
     }
 
     if (status === 429) {
+      if (/turn limit/i.test(cleanServerError)) {
+        return {
+          kind: 'turn_limit',
+          kicker: 'Chat limit reached',
+          message: linkifyOwnerEmail(cleanServerError)
+        };
+      }
       return {
         kind: 'rate_limit',
         kicker: 'Rate limited',
@@ -2207,6 +2214,32 @@
     return btn;
   }
 
+  function createNewChatActionButton(onNewChat) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'retry-btn retry-btn--new-chat';
+    btn.setAttribute('aria-label', 'Start a new chat');
+    const icon = createSvgEl('svg', {
+      width: 14,
+      height: 14,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2.1,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true'
+    });
+    icon.appendChild(createSvgEl('path', { d: 'M12 5v14' }));
+    icon.appendChild(createSvgEl('path', { d: 'M5 12h14' }));
+    btn.appendChild(icon);
+    const span = document.createElement('span');
+    span.textContent = 'Start new chat';
+    btn.appendChild(span);
+    btn.addEventListener('click', onNewChat);
+    return btn;
+  }
+
   function triggerEngineError() {
     if (typeof engine.triggerError === 'function') {
       engine.triggerError();
@@ -2233,10 +2266,15 @@
 
     const actionsEl = document.createElement('div');
     actionsEl.className = 'msg__error-actions';
-    const retryBtn = createRetryButton(() => {
-      void retryPrompt(promptText, aMsg);
-    });
-    actionsEl.appendChild(retryBtn);
+    const actionBtn =
+      errorInfo.kind === 'turn_limit'
+        ? createNewChatActionButton(() => {
+            startNewChat();
+          })
+        : createRetryButton(() => {
+            void retryPrompt(promptText, aMsg);
+          });
+    actionsEl.appendChild(actionBtn);
     noticeEl.appendChild(actionsEl);
     activeErrorActionsEl = actionsEl;
 
@@ -2330,8 +2368,10 @@
         sessionToken = data.sessionToken;
       }
 
-      const replyText = data.reply || '';
-      history.push({ role: 'assistant', content: replyText });
+      const replyText = typeof data.reply === 'string' ? data.reply.trim() : '';
+      if (replyText) {
+        history.push({ role: 'assistant', content: replyText });
+      }
       syncCopyBriefVisibility();
 
       // Thinking stops immediately the instant the answer arrives!
@@ -2506,36 +2546,38 @@
     });
   }
 
+  function startNewChat() {
+    if (busy) return;
+    soundEngine.playChipClick();
+    clearTimeout(idleResumeTimer);
+    clearChatSleepyTimer();
+    clearStaleRetryActions();
+    activeNoteComposer = null;
+    lastTurnTelemetry = null;
+    sessionId = generateUuidV4();
+    sessionToken = undefined;
+    history = [];
+    projectAskButtons = [];
+    visualActionButtons = [];
+    isTypingLocked = false;
+    sentimentLabel = '';
+    messagesEl.textContent = '';
+    messagesEl.scrollTop = 0;
+    syncMessagesTopFade();
+    syncCopyBriefVisibility();
+    renderChipRow(starterChips, 'starter');
+    engine.resetToIdle();
+    if (inspectorOpen) {
+      renderInspectorTelemetry();
+    }
+    if (window.history && typeof window.history.replaceState === 'function' && window.location) {
+      const cleanedUrl = buildNewChatUrl(window.location.href);
+      window.history.replaceState(null, '', cleanedUrl);
+    }
+  }
+
   if (newChatBtn) {
-    newChatBtn.addEventListener('click', () => {
-      if (busy) return;
-      soundEngine.playChipClick();
-      clearTimeout(idleResumeTimer);
-      clearChatSleepyTimer();
-      clearStaleRetryActions();
-      activeNoteComposer = null;
-      lastTurnTelemetry = null;
-      sessionId = generateUuidV4();
-      sessionToken = undefined;
-      history = [];
-      projectAskButtons = [];
-      visualActionButtons = [];
-      isTypingLocked = false;
-      sentimentLabel = '';
-      messagesEl.textContent = '';
-      messagesEl.scrollTop = 0;
-      syncMessagesTopFade();
-      syncCopyBriefVisibility();
-      renderChipRow(starterChips, 'starter');
-      engine.resetToIdle();
-      if (inspectorOpen) {
-        renderInspectorTelemetry();
-      }
-      if (window.history && typeof window.history.replaceState === 'function' && window.location) {
-        const cleanedUrl = buildNewChatUrl(window.location.href);
-        window.history.replaceState(null, '', cleanedUrl);
-      }
-    });
+    newChatBtn.addEventListener('click', startNewChat);
   }
 
   if (initialParams.q) {

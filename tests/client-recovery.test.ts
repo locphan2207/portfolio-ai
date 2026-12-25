@@ -1945,6 +1945,110 @@ test('dots-engine exposes live smoothed fps, stateLabel, and beacon/lake onInter
   assert.ok(interactions.some((e) => e.kind === 'lake'));
 });
 
+test('turn-limit 429 renders Chat limit reached with Start new chat button that resets the session', async () => {
+  const helpers = loadHelpersOnly();
+  const classified = helpers.classifyChatError({
+    status: 429,
+    serverError:
+      "You've reached the 12-turn limit for one chat. Start a new chat or email Loc at locphan2207@gmail.com.",
+    isTimeout: false,
+    isOffline: false,
+  });
+  assert.equal(classified.kind, 'turn_limit');
+  assert.equal(classified.kicker, 'Chat limit reached');
+  assert.match(classified.message, /\[locphan2207@gmail\.com\]\(mailto:locphan2207@gmail\.com\)/);
+
+  const payloads: Array<{
+    sessionId: string;
+    sessionToken?: string;
+    messages: Array<{ role: string; content: string }>;
+  }> = [];
+  let callCount = 0;
+
+  const harness = createClientHarness({
+    href: 'https://loc-phan.cloud.run/?char=cat',
+    fetchImpl: async (_url, init) => {
+      callCount += 1;
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        sessionId: string;
+        sessionToken?: string;
+        messages: Array<{ role: string; content: string }>;
+      };
+      payloads.push(body);
+
+      if (callCount === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Turn 1 answer.',
+            emotion: 'excited',
+            sessionToken: 'tok-session-1',
+            cards: [],
+            visual: null,
+          }),
+        };
+      }
+      if (callCount === 2) {
+        return {
+          ok: false,
+          status: 429,
+          json: async () => ({
+            error:
+              "You've reached the 12-turn limit for one chat. Start a new chat or email Loc at locphan2207@gmail.com.",
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply: 'Fresh chat started!',
+          emotion: 'excited',
+          cards: [],
+          visual: null,
+        }),
+      };
+    },
+  });
+
+  // Turn 1 succeeds and establishes history + sessionToken
+  harness.input.value = 'First question';
+  harness.form.dispatch('submit', { preventDefault() {} });
+  await flushAsync(80);
+  assert.equal(callCount, 1);
+
+  // Turn 2 hits the 429 turn limit
+  harness.input.value = 'One more question';
+  harness.form.dispatch('submit', { preventDefault() {} });
+  await flushAsync(80);
+  assert.equal(callCount, 2);
+  assert.equal(payloads[1]?.sessionToken, 'tok-session-1');
+  assert.equal(payloads[1]?.messages.length, 3);
+
+  const errorNotice = harness.messages.findAll((el) => el.classList.contains('msg__text--error'))[0];
+  assert.equal(errorNotice?.dataset.errorKind, 'turn_limit');
+  assert.equal(errorNotice?.querySelector('.msg__error-kicker')?.textContent, 'Chat limit reached');
+
+  const actionBtn = harness.messages.findAll((el) => el.classList.contains('retry-btn'))[0];
+  assert.ok(actionBtn);
+  assert.equal(actionBtn.classList.contains('retry-btn--new-chat'), true);
+  assert.match(actionBtn.textContent, /Start new chat/);
+
+  // Clicking Start new chat clears the thread, history, and sessionToken
+  actionBtn.click();
+  assert.equal(harness.messages.children.length, 0);
+
+  harness.input.value = 'Hello again';
+  harness.form.dispatch('submit', { preventDefault() {} });
+  await flushAsync(80);
+
+  assert.equal(callCount, 3);
+  assert.equal(payloads[2]?.sessionToken, undefined);
+  assert.equal(payloads[2]?.messages.length, 1);
+  assert.equal(payloads[2]?.messages[0]?.content, 'Hello again');
+});
+
 
 
 

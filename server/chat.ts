@@ -75,6 +75,9 @@ export interface NoteApiResponse {
 export const MAX_USER_MESSAGE_CHARS = 500;
 export const MAX_ASSISTANT_REPLY_CHARS = 2500;
 export const MAX_USER_TURNS_PER_SESSION = 12;
+// Must exceed MAX_USER_TURNS_PER_SESSION * 2 so turn 13+ reaches the friendly 429 turn-limit check
+// instead of failing Zod schema validation with a generic 400 payload error.
+export const MAX_CHAT_REQUEST_MESSAGES = MAX_USER_TURNS_PER_SESSION * 2 + 16;
 export const CONTEXT_WINDOW_MESSAGES = 8;
 export const MAX_FOLLOW_UPS = 3;
 export const MAX_FOLLOW_UP_CHARS = 72;
@@ -106,7 +109,7 @@ export const ChatRequestSchema = z.object({
       }),
     )
     .min(1)
-    .max(24),
+    .max(MAX_CHAT_REQUEST_MESSAGES),
 });
 
 export const NoteRequestSchema = z.object({

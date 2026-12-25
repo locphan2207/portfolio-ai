@@ -6,6 +6,7 @@ import { sanitizeCardUrl, type AppConfig } from '../server/config.js';
 import { ChatRateLimiter } from '../server/rate-limit.js';
 import {
   MAX_FOLLOW_UP_CHARS,
+  MAX_USER_TURNS_PER_SESSION,
   sanitizeFollowUps,
   sanitizeModelOutput,
   type ModelClient,
@@ -538,6 +539,85 @@ test('POST /api/note validates, sanitizes, rate-limits, persists notes, and filt
       }
     }
     assert.equal(hitRateLimit, true);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/chat allows turn 12 and returns 429 turn-limit (not 400 invalid payload) on turn 13', async () => {
+  const store = new MockSessionStore();
+  const modelClient: ModelClient = {
+    configured: true,
+    async generateTurn() {
+      return {
+        reply: 'Here is a grounded answer about Loc.',
+        sentiment: 'neutral',
+        emotion: 'neutral',
+        summary: 'General question.',
+        visual: null,
+        cards: [],
+        followUps: [],
+      };
+    },
+  };
+
+  const app = createApp({
+    config: makeTestConfig(),
+    modelClient,
+    store,
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 30, perHourLimit: 100, dailyLimit: 1000 }),
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', () => resolve());
+    server.once('error', reject);
+  });
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const sessionId = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
+
+  const buildAlternatingHistory = (userTurns: number) => {
+    const msgs: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+    for (let i = 1; i <= userTurns; i += 1) {
+      msgs.push({ role: 'user', content: `Question ${i}` });
+      if (i < userTurns) {
+        msgs.push({ role: 'assistant', content: `Answer ${i}` });
+      }
+    }
+    return msgs;
+  };
+
+  try {
+    // Turn 12 (23 alternating messages: 12 user + 11 assistant) succeeds
+    const turn12Res = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId,
+        character: 'cat',
+        messages: buildAlternatingHistory(MAX_USER_TURNS_PER_SESSION),
+      }),
+    });
+    assert.equal(turn12Res.status, 200);
+    const turn12Body = (await turn12Res.json()) as { sessionToken: string };
+
+    // Turn 13 (25 alternating messages: 13 user + 12 assistant) hits 429 turn limit, NOT 400
+    const turn13Res = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId,
+        sessionToken: turn12Body.sessionToken,
+        character: 'cat',
+        messages: buildAlternatingHistory(MAX_USER_TURNS_PER_SESSION + 1),
+      }),
+    });
+    assert.equal(turn13Res.status, 429);
+    const turn13Body = (await turn13Res.json()) as { error: string };
+    assert.match(turn13Body.error, /12-turn limit/i);
+    assert.doesNotMatch(turn13Body.error, /invalid chat request payload/i);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
