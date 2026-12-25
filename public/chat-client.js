@@ -364,6 +364,57 @@
     return null;
   }
 
+  const INSPECTOR_ALLOWED_EMOTIONS = new Set([
+    'idle',
+    'neutral',
+    'excited',
+    'sleepy',
+    'love',
+    'laughing',
+    'crying',
+    'surprised',
+    'error'
+  ]);
+  const INSPECTOR_ALLOWED_SENTIMENTS = new Set(['positive', 'negative', 'neutral', 'mixed']);
+  const INSPECTOR_ALLOWED_VISUALS = new Set([
+    'google-system',
+    'career-timeline',
+    'ml-serving',
+    'meta-architecture'
+  ]);
+  const INSPECTOR_EMPTY_PAYLOAD_TEXT = 'Send a message to inspect the next structured turn.';
+
+  function buildSanitizedTurnTelemetry(rawData, latencyMs) {
+    if (!rawData || typeof rawData !== 'object') return null;
+
+    const rawEmotion = typeof rawData.emotion === 'string' ? rawData.emotion.trim().toLowerCase() : 'idle';
+    const emotion = INSPECTOR_ALLOWED_EMOTIONS.has(rawEmotion) ? rawEmotion : 'idle';
+
+    const rawSentiment = typeof rawData.sentiment === 'string' ? rawData.sentiment.trim().toLowerCase() : '';
+    const sentiment = rawSentiment && INSPECTOR_ALLOWED_SENTIMENTS.has(rawSentiment) ? rawSentiment : null;
+
+    const rawVisual = typeof rawData.visual === 'string' ? rawData.visual.trim().toLowerCase() : '';
+    const visual = rawVisual && INSPECTOR_ALLOWED_VISUALS.has(rawVisual) ? rawVisual : null;
+
+    const cardsCount = Array.isArray(rawData.cards) ? rawData.cards.length : 0;
+    const followUpsCount = Array.isArray(rawData.followUps)
+      ? sanitizeFollowUpChips(rawData.followUps).length
+      : 0;
+    const safeLatency =
+      typeof latencyMs === 'number' && Number.isFinite(latencyMs) && latencyMs >= 0
+        ? Math.round(latencyMs)
+        : 0;
+
+    return {
+      emotion,
+      sentiment,
+      visual,
+      cardsCount,
+      followUpsCount,
+      latencyMs: safeLatency
+    };
+  }
+
   window.__portfolioClientHelpers = {
     MAX_USER_MESSAGE_CHARS,
     MAX_NOTE_CONTACT_CHARS,
@@ -372,8 +423,10 @@
     DEFAULT_CHAT_TIMEOUT_MS,
     OWNER_EMAIL,
     VERIFIED_PROFILE_LINKS,
+    INSPECTOR_EMPTY_PAYLOAD_TEXT,
     getFeaturedProjectAction,
     detectCameoTopic,
+    buildSanitizedTurnTelemetry,
     sanitizeFollowUpChips,
     sanitizePrompt,
     sanitizeNoteMessageClient,
@@ -399,6 +452,16 @@
   const newChatBtn = document.getElementById('newChatBtn');
   const copyBriefBtn = document.getElementById('copyBriefBtn');
   const copyBriefStatusEl = document.getElementById('copyBriefStatus');
+  const soundToggleBtn = document.getElementById('soundToggleBtn');
+  const inspectorToggleBtn = document.getElementById('inspectorToggleBtn');
+  const inspectorDrawerEl = document.getElementById('inspectorDrawer');
+  const inspectorCloseBtn = document.getElementById('inspectorCloseBtn');
+  const inspFpsEl = document.getElementById('inspFps');
+  const inspDotsEl = document.getElementById('inspDots');
+  const inspStateEl = document.getElementById('inspState');
+  const inspCharEl = document.getElementById('inspChar');
+  const inspEmoEl = document.getElementById('inspEmo');
+  const inspPayloadEl = document.getElementById('inspPayload');
   const chipsEl = document.getElementById('starterChips');
   const initialChipButtons = Array.from(document.querySelectorAll('#starterChips .chip'));
   const starterChips = initialChipButtons.length > 0
@@ -544,14 +607,215 @@
     }
   }
 
+  const soundEngine =
+    typeof window.createSoundEngine === 'function'
+      ? window.createSoundEngine()
+      : {
+          isEnabled: () => false,
+          setEnabled: () => false,
+          toggle: () => false,
+          unlock: () => false,
+          playMorph: () => {},
+          playTypingTick: () => {},
+          playChipClick: () => {},
+          playLakeDrop: () => {},
+          playBeaconPulse: () => {},
+          getState: () => ({ enabled: false, unlocked: false, hasContext: false })
+        };
+  window.__portfolioSoundEngine = soundEngine;
+
+  function syncSoundToggleUi() {
+    if (!soundToggleBtn) return;
+    const enabled = Boolean(soundEngine.isEnabled());
+    soundToggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    soundToggleBtn.setAttribute('aria-label', enabled ? 'Mute sound effects' : 'Enable sound effects');
+    soundToggleBtn.classList.toggle('is-enabled', enabled);
+  }
+
+  if (soundToggleBtn) {
+    soundToggleBtn.addEventListener('click', () => {
+      soundEngine.toggle();
+      syncSoundToggleUi();
+    });
+    syncSoundToggleUi();
+  }
+
+  let inspectorOpen = false;
+  let inspectorPollTimer = null;
+  let lastTurnTelemetry = null;
+  let prevDotSnap = null;
+
+  function deriveFallbackStateLabel(snap) {
+    if (!snap) return '--';
+    if (typeof snap.stateLabel === 'string' && snap.stateLabel) return snap.stateLabel;
+    if (snap.thinking) return `Thinking: ${snap.thinkLabel || snap.thinkMode || 'active'}`;
+    if (snap.cameo) return `Cameo: ${snap.cameo}`;
+    if (snap.errorActive || snap.emotion === 'error') return 'ErrorRecovery';
+    if (snap.isTyping) return 'CharacterTyping';
+    if (snap.showingCharacter) return 'CharacterIdle';
+    return 'FlyingWave';
+  }
+
+  function formatDotCount(count) {
+    const n = typeof count === 'number' && Number.isFinite(count) ? count : 6600;
+    return n.toLocaleString('en-US');
+  }
+
+  const composerZoneEl = document.querySelector('.composer-zone');
+
+  function syncInspectorBounds() {
+    if (!inspectorDrawerEl || !inspectorOpen || !dotWindowEl) return;
+    if (typeof dotWindowEl.getBoundingClientRect !== 'function') return;
+    if (typeof window.innerHeight !== 'number' || window.innerHeight <= 0) return;
+    const dotRect = dotWindowEl.getBoundingClientRect();
+    const isNarrow = typeof window.innerWidth === 'number' && window.innerWidth <= 680;
+
+    if (isNarrow && composerZoneEl && typeof composerZoneEl.getBoundingClientRect === 'function') {
+      const compRect = composerZoneEl.getBoundingClientRect();
+      const bottomOffset = Math.max(12, Math.ceil(window.innerHeight - compRect.top + 8));
+      const availableBetween = Math.floor(compRect.top - dotRect.bottom - 16);
+      if (inspectorDrawerEl.style) {
+        inspectorDrawerEl.style.bottom = `${bottomOffset}px`;
+        if (availableBetween > 40) {
+          inspectorDrawerEl.style.maxHeight = `${Math.min(365, availableBetween)}px`;
+        }
+      }
+      return;
+    }
+
+    if (inspectorDrawerEl.style) {
+      inspectorDrawerEl.style.bottom = '';
+    }
+    const availableBelow = Math.floor(window.innerHeight - dotRect.bottom - 26);
+    if (availableBelow >= 140) {
+      const clamped = Math.min(400, availableBelow);
+      if (inspectorDrawerEl.style) {
+        inspectorDrawerEl.style.maxHeight = `${clamped}px`;
+      }
+    }
+  }
+
+  function renderInspectorTelemetry(snapArg) {
+    if (!inspectorOpen || !inspectorDrawerEl) return;
+    const snap = snapArg || (engine && typeof engine.getSnapshot === 'function' ? engine.getSnapshot() : null);
+    if (snap) {
+      if (inspFpsEl) {
+        const fpsVal = typeof snap.fps === 'number' && snap.fps > 0 ? `${snap.fps} fps` : (engine.reduceMotion ? 'reduced' : '--');
+        inspFpsEl.textContent = fpsVal;
+      }
+      if (inspDotsEl) {
+        inspDotsEl.textContent = formatDotCount(snap.dotCount);
+      }
+      if (inspStateEl) {
+        inspStateEl.textContent = deriveFallbackStateLabel(snap);
+      }
+      if (inspCharEl) {
+        inspCharEl.textContent = snap.character || '--';
+      }
+      if (inspEmoEl) {
+        inspEmoEl.textContent = snap.emotion || 'idle';
+      }
+    }
+    if (inspPayloadEl) {
+      inspPayloadEl.textContent = lastTurnTelemetry
+        ? JSON.stringify(lastTurnTelemetry, null, 2)
+        : INSPECTOR_EMPTY_PAYLOAD_TEXT;
+    }
+    syncInspectorBounds();
+  }
+
+  function setInspectorOpen(nextOpen) {
+    if (!inspectorDrawerEl || !inspectorToggleBtn) return;
+    const open = Boolean(nextOpen);
+    inspectorOpen = open;
+    inspectorDrawerEl.hidden = !open;
+    inspectorToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    inspectorToggleBtn.classList.toggle('is-active', open);
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('inspector-open', open);
+    }
+
+    if (inspectorPollTimer !== null) {
+      clearInterval(inspectorPollTimer);
+      inspectorPollTimer = null;
+    }
+
+    if (open) {
+      renderInspectorTelemetry();
+      inspectorPollTimer = setInterval(() => {
+        if (!inspectorOpen) {
+          clearInterval(inspectorPollTimer);
+          inspectorPollTimer = null;
+          return;
+        }
+        renderInspectorTelemetry();
+      }, 250);
+    }
+  }
+
+  if (inspectorToggleBtn && inspectorDrawerEl) {
+    inspectorDrawerEl.hidden = true;
+    inspectorToggleBtn.setAttribute('aria-expanded', 'false');
+    inspectorToggleBtn.addEventListener('click', () => {
+      soundEngine.playChipClick();
+      setInspectorOpen(!inspectorOpen);
+    });
+  }
+  if (inspectorCloseBtn) {
+    inspectorCloseBtn.addEventListener('click', () => {
+      soundEngine.playChipClick();
+      setInspectorOpen(false);
+    });
+  }
+  window.addEventListener('resize', () => {
+    if (inspectorOpen) syncInspectorBounds();
+  }, { passive: true });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && inspectorOpen) {
+      setInspectorOpen(false);
+      if (inspectorToggleBtn && typeof inspectorToggleBtn.focus === 'function') {
+        inspectorToggleBtn.focus();
+      }
+    }
+  });
+
   function syncChrome(snap) {
     document.body.className =
       `emo-${snap.emotion}` +
       (snap.thinking ? ' is-thinking' : '') +
-      (snap.isChatting ? ' is-chatting' : '');
+      (snap.isChatting ? ' is-chatting' : '') +
+      (inspectorOpen ? ' inspector-open' : '');
     document.body.dataset.showingCharacter = String(Boolean(snap.showingCharacter));
     if (snap.character) {
       document.body.dataset.character = snap.character;
+    }
+
+    if (prevDotSnap) {
+      if (!prevDotSnap.thinking && snap.thinking) {
+        soundEngine.playMorph('to-thinking');
+      } else if (prevDotSnap.thinking && !snap.thinking) {
+        soundEngine.playMorph('to-character');
+      } else if (!prevDotSnap.cameo && snap.cameo) {
+        soundEngine.playMorph('cameo');
+      } else if (!prevDotSnap.errorActive && snap.errorActive) {
+        soundEngine.playMorph('error');
+      } else if (
+        !snap.thinking &&
+        !prevDotSnap.thinking &&
+        prevDotSnap.showingCharacter !== snap.showingCharacter
+      ) {
+        soundEngine.playMorph(snap.showingCharacter ? 'to-character' : 'to-wave');
+      }
+    }
+    prevDotSnap = {
+      thinking: Boolean(snap.thinking),
+      showingCharacter: Boolean(snap.showingCharacter),
+      cameo: snap.cameo || null,
+      errorActive: Boolean(snap.errorActive)
+    };
+
+    if (inspectorOpen) {
+      renderInspectorTelemetry(snap);
     }
 
     if (!badgeEl) return;
@@ -569,10 +833,20 @@
     }
   }
 
+  function handleDotInteraction(evt) {
+    if (!evt || typeof evt !== 'object') return;
+    if (evt.kind === 'lake') {
+      soundEngine.playLakeDrop(evt.u, evt.v);
+    } else if (evt.kind === 'beacon') {
+      soundEngine.playBeaconPulse(evt.u, evt.v);
+    }
+  }
+
   const initialParams = parseUrlParams(window.location ? window.location.search : '');
 
   const engine = window.createUnifiedDotEngine(canvas, {
     onStateChange: syncChrome,
+    onInteraction: handleDotInteraction,
     dotWindowEl,
     initialCharacter: initialParams.char
   });
@@ -696,6 +970,7 @@
         askBtn.textContent = projectAction.label;
         askBtn.disabled = busy;
         askBtn.addEventListener('click', () => {
+          soundEngine.playChipClick();
           void sendPrompt(projectAction.prompt);
         });
         projectAskButtons.push(askBtn);
@@ -1581,6 +1856,7 @@
         emotion: sent ? sent.emo : typingBaseEmo,
         bounce: true
       });
+      soundEngine.playTypingTick();
     } else {
       isTypingLocked = false;
       sentimentLabel = '';
@@ -2002,6 +2278,10 @@
       : null;
 
     try {
+      const turnStartMs =
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
       const fetchOpts = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2018,6 +2298,10 @@
 
       const response = await fetch('/api/chat', fetchOpts);
       const data = await response.json().catch(() => ({}));
+      const turnEndMs =
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
       thinkRow.remove();
 
       if (!response.ok) {
@@ -2031,6 +2315,11 @@
         });
         renderErrorNotice(aMsg, q, errorInfo);
         return;
+      }
+
+      lastTurnTelemetry = buildSanitizedTurnTelemetry(data, Math.max(0, turnEndMs - turnStartMs));
+      if (inspectorOpen) {
+        renderInspectorTelemetry();
       }
 
       const textEl = document.createElement('div');
@@ -2108,6 +2397,7 @@
       btn.textContent = item.label;
       btn.disabled = busy;
       btn.addEventListener('click', () => {
+        soundEngine.playChipClick();
         if (isNoteAction) {
           openNoteComposer();
         } else {
@@ -2178,6 +2468,7 @@
   }
   currentChipButtons.forEach((chip) => {
     chip.addEventListener('click', () => {
+      soundEngine.playChipClick();
       if (chip.getAttribute('data-action') === 'leave-note') {
         openNoteComposer();
       } else {
@@ -2218,10 +2509,12 @@
   if (newChatBtn) {
     newChatBtn.addEventListener('click', () => {
       if (busy) return;
+      soundEngine.playChipClick();
       clearTimeout(idleResumeTimer);
       clearChatSleepyTimer();
       clearStaleRetryActions();
       activeNoteComposer = null;
+      lastTurnTelemetry = null;
       sessionId = generateUuidV4();
       sessionToken = undefined;
       history = [];
@@ -2235,6 +2528,9 @@
       syncCopyBriefVisibility();
       renderChipRow(starterChips, 'starter');
       engine.resetToIdle();
+      if (inspectorOpen) {
+        renderInspectorTelemetry();
+      }
       if (window.history && typeof window.history.replaceState === 'function' && window.location) {
         const cleanedUrl = buildNewChatUrl(window.location.href);
         window.history.replaceState(null, '', cleanedUrl);

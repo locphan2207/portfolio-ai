@@ -129,6 +129,34 @@ body.is-chatting #newChatBtn { display: inline-flex; }
   border-color: rgba(255, 107, 147, 0.48);
   background: rgba(255, 107, 147, 0.14);
 }
+.sound-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 9px;
+}
+.sound-icon--on { display: none; }
+.sound-toggle-btn.is-enabled .sound-icon--off { display: none; }
+.sound-toggle-btn.is-enabled .sound-icon--on { display: block; }
+.sound-toggle-btn.is-enabled {
+  color: #b7ffea;
+  border-color: rgba(86, 227, 190, 0.42);
+  background: rgba(86, 227, 190, 0.12);
+}
+.inspector-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: -0.02em;
+  padding: 6px 10px;
+}
+.inspector-pill-btn.is-active {
+  color: #dcebff;
+  border-color: rgba(104, 168, 255, 0.52);
+  background: rgba(104, 168, 255, 0.16);
+}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1086,7 +1114,229 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
 .footer-note a { color: var(--muted); }
 .footer-note a:hover { color: var(--accent); text-decoration: underline; }
 
+/* ── Under the Hood Inspector Drawer ── */
+.inspector-drawer {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 20;
+  width: min(344px, calc(100vw - 36px));
+  max-height: 380px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 15px;
+  background: rgba(10, 14, 24, 0.88);
+  border: 1px solid rgba(104, 168, 255, 0.24);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.68);
+  overflow: hidden;
+  animation: inspectorIn 200ms var(--ease) both;
+}
+.inspector-drawer[hidden] { display: none; }
+@keyframes inspectorIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.inspector__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.inspector__title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.inspector__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 10px var(--mint);
+}
+.inspector__title {
+  font-family: var(--mono);
+  font-size: 0.69rem;
+  font-weight: 560;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #dce8fc;
+}
+.inspector__close {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 0.96rem;
+  line-height: 1;
+  color: var(--muted);
+  border: 1px solid transparent;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+.inspector__close:hover {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+}
+.inspector__close:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.inspector__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 12px 10px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.inspector__section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.inspector__kicker {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 520;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.inspector__grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 7px;
+}
+.inspector__stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  min-width: 0;
+}
+.inspector__stat--wide {
+  grid-column: 1 / -1;
+}
+.inspector__stat dt {
+  font-family: var(--mono);
+  font-size: 0.61rem;
+  color: var(--dim);
+  flex-shrink: 0;
+}
+.inspector__stat dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: #e6eefc;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inspector__json {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(4, 7, 14, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  line-height: 1.4;
+  color: #b8d3f7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.inspector__section--footer {
+  padding-top: 1px;
+}
+.inspector__rubric {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  white-space: nowrap;
+  color: #b7ffea;
+  background: rgba(86, 227, 190, 0.09);
+  border: 1px solid rgba(86, 227, 190, 0.28);
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+.inspector__rubric:hover {
+  background: rgba(86, 227, 190, 0.16);
+  border-color: rgba(86, 227, 190, 0.52);
+  color: #e4fff7;
+}
+.inspector__rubric:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
 @media (max-width: 680px) {
+  .topbar {
+    padding: 10px 12px 6px;
+    gap: 6px;
+  }
+  .brand {
+    white-space: nowrap;
+    font-size: 0.82rem;
+    gap: 7px;
+  }
+  .top-actions {
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  .pill-btn {
+    padding: 5px 8px;
+    font-size: 0.7rem;
+    white-space: nowrap;
+  }
+  .sound-toggle-btn {
+    padding: 5px 7px;
+  }
+  .inspector-pill-btn {
+    padding: 5px 8px;
+    font-size: 0.68rem;
+  }
+  body.inspector-open .stage {
+    justify-content: space-between;
+  }
+  body.inspector-open .dot-window {
+    flex: 0 0 auto;
+    height: clamp(220px, 31vh, 275px);
+    min-height: 220px;
+  }
+  body.inspector-open .greeting {
+    opacity: 0;
+    pointer-events: none;
+    height: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+  .inspector-drawer {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-height: 365px;
+  }
   body.is-chatting .dot-window {
     height: clamp(220px, 31vh, 275px);
     min-height: 220px;
