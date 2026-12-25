@@ -28,6 +28,19 @@
           <span class="copy-brief-btn__label">Copy brief</span>
         </button>
         <button type="button" class="pill-btn" id="newChatBtn">New chat</button>
+        <button type="button" class="pill-btn sound-toggle-btn" id="soundToggleBtn" aria-pressed="false" aria-label="Enable sound effects" title="Toggle subtle procedural sound">
+          <svg class="sound-icon sound-icon--off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+          <svg class="sound-icon sound-icon--on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </button>
+        <button type="button" class="pill-btn inspector-pill-btn" id="inspectorToggleBtn" aria-expanded="false" aria-controls="inspectorDrawer" aria-label="Toggle Under the Hood telemetry inspector" title="Under the Hood inspector">&lt;/&gt;</button>
         <span class="sr-only" id="copyBriefStatus" role="status" aria-live="polite"></span>
       </div>
     </header>
@@ -79,6 +92,62 @@
     </main>
   </div>
 
+  <aside class="inspector-drawer" id="inspectorDrawer" role="region" aria-label="Under the Hood telemetry inspector" hidden>
+    <div class="inspector__head">
+      <div class="inspector__title-wrap">
+        <span class="inspector__dot" aria-hidden="true"></span>
+        <span class="inspector__title">Under the Hood</span>
+      </div>
+      <button type="button" class="inspector__close" id="inspectorCloseBtn" aria-label="Close inspector">×</button>
+    </div>
+
+    <div class="inspector__body">
+      <section class="inspector__section" aria-label="6,600-Dot Engine telemetry">
+        <h2 class="inspector__kicker">6,600-Dot Engine</h2>
+        <dl class="inspector__grid">
+          <div class="inspector__stat">
+            <dt>FPS</dt>
+            <dd id="inspFps">--</dd>
+          </div>
+          <div class="inspector__stat">
+            <dt>Dots</dt>
+            <dd id="inspDots">6,600</dd>
+          </div>
+          <div class="inspector__stat inspector__stat--wide">
+            <dt>State</dt>
+            <dd id="inspState">--</dd>
+          </div>
+          <div class="inspector__stat">
+            <dt>Character</dt>
+            <dd id="inspChar">--</dd>
+          </div>
+          <div class="inspector__stat">
+            <dt>Emotion</dt>
+            <dd id="inspEmo">--</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="inspector__section" aria-label="Last turn structured payload">
+        <h2 class="inspector__kicker">Last Turn Payload</h2>
+        <pre class="inspector__json" id="inspPayload">Send a message to inspect the next structured turn.</pre>
+      </section>
+
+      <section class="inspector__section inspector__section--footer" aria-label="Quality bar">
+        <a
+          class="inspector__rubric"
+          href="https://github.com/locphan2207/portfolio-ai/blob/main/evals/rubric.md"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span>2-Tier EDD Rubric · 100% Hard Gates · ≥ 4.0/5</span>
+          <span aria-hidden="true">↗</span>
+        </a>
+      </section>
+    </div>
+  </aside>
+
+  <script src="/sound-engine.js" defer></script>
   <script src="/dots-engine.js" defer></script>
   <script src="/chat-client.js" defer></script>
 </body>

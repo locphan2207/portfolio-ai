@@ -36,6 +36,18 @@ interface ClientHelpers {
     isTimeout: boolean;
     isOffline: boolean;
   }): { kind: string; kicker: string; message: string };
+  INSPECTOR_EMPTY_PAYLOAD_TEXT: string;
+  buildSanitizedTurnTelemetry(
+    rawData: unknown,
+    latencyMs: number,
+  ): {
+    emotion: string;
+    sentiment: string | null;
+    visual: string | null;
+    cardsCount: number;
+    followUpsCount: number;
+    latencyMs: number;
+  } | null;
   hasCompletedAssistantReply(messages: Array<{ role: string; content: string }>): boolean;
   buildRecruiterBrief(messages: Array<{ role: string; content: string }>): string;
   copyTextToClipboard(text: string): Promise<boolean>;
@@ -263,6 +275,19 @@ function createClientHarness(options: HarnessOptions) {
   copyBriefLabel.textContent = 'Copy brief';
   copyBriefBtn.appendChild(copyBriefLabel);
   const copyBriefStatus = new FakeElement('span', 'copyBriefStatus');
+  const soundToggleBtn = new FakeElement('button', 'soundToggleBtn');
+  soundToggleBtn.setAttribute('aria-pressed', 'false');
+  const inspectorToggleBtn = new FakeElement('button', 'inspectorToggleBtn');
+  inspectorToggleBtn.setAttribute('aria-expanded', 'false');
+  const inspectorDrawer = new FakeElement('aside', 'inspectorDrawer');
+  inspectorDrawer.hidden = true;
+  const inspectorCloseBtn = new FakeElement('button', 'inspectorCloseBtn');
+  const inspFps = new FakeElement('dd', 'inspFps');
+  const inspDots = new FakeElement('dd', 'inspDots');
+  const inspState = new FakeElement('dd', 'inspState');
+  const inspChar = new FakeElement('dd', 'inspChar');
+  const inspEmo = new FakeElement('dd', 'inspEmo');
+  const inspPayload = new FakeElement('pre', 'inspPayload');
   const starterChipsEl = new FakeElement('div', 'starterChips');
   starterChipsEl.className = 'chips';
   const initialStarters: Array<{ label: string; q?: string; action?: string }> = options.includeNoteChip
@@ -305,6 +330,16 @@ function createClientHarness(options: HarnessOptions) {
     newChatBtn,
     copyBriefBtn,
     copyBriefStatus,
+    soundToggleBtn,
+    inspectorToggleBtn,
+    inspectorDrawer,
+    inspectorCloseBtn,
+    inspFps,
+    inspDots,
+    inspState,
+    inspChar,
+    inspEmo,
+    inspPayload,
     starterChips: starterChipsEl,
   };
 
@@ -461,12 +496,27 @@ function createClientHarness(options: HarnessOptions) {
     copyBriefBtn,
     copyBriefLabel,
     copyBriefStatus,
+    soundToggleBtn,
+    inspectorToggleBtn,
+    inspectorDrawer,
+    inspectorCloseBtn,
+    inspFps,
+    inspDots,
+    inspState,
+    inspChar,
+    inspEmo,
+    inspPayload,
     starterChipsEl,
     body,
     replaceStateCalls,
     engineCalls,
     execCommandCalls,
     getEngineInitOptions: () => engineInitOptions,
+    dispatchWindowEvent: (event: string, payload: unknown = {}) => {
+      for (const fn of windowListeners.get(event) ?? []) {
+        fn(payload);
+      }
+    },
     submitPrompt: (text: string) => {
       input.value = text;
       form.dispatch('submit', { preventDefault() {} });
@@ -1490,6 +1540,411 @@ test('dots-engine triggerCameo supports nodes/card/wave, auto-returns, cancels c
   assert.equal(reduced.engine.getSnapshot().booping, false);
   assert.equal(reduced.engine.getSnapshot().dotCount, 6600);
 });
+
+const SOUND_ENGINE_PATH = path.resolve(process.cwd(), 'public', 'sound-engine.js');
+const SOUND_ENGINE_SOURCE = fs.readFileSync(SOUND_ENGINE_PATH, 'utf8');
+
+interface SoundEngineInstance {
+  isEnabled(): boolean;
+  setEnabled(next: boolean, fromGesture?: boolean): boolean;
+  toggle(): boolean;
+  unlock(): boolean;
+  playMorph(kind: string): void;
+  playTypingTick(): void;
+  playChipClick(): void;
+  playLakeDrop(u?: number, v?: number): void;
+  playBeaconPulse(u?: number, v?: number): void;
+  getState(): { enabled: boolean; unlocked: boolean; hasContext: boolean; storageKey: string };
+}
+
+function createSoundEngineHarness(opts: { initialSaved?: string | null } = {}) {
+  const storageMap = new Map<string, string>();
+  if (opts.initialSaved !== undefined && opts.initialSaved !== null) {
+    storageMap.set('portfolio_ai_sound_enabled', opts.initialSaved);
+  }
+  const storage = {
+    getItem: (k: string) => storageMap.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      storageMap.set(k, String(v));
+    },
+  };
+
+  let createdContexts = 0;
+  let resumeCalls = 0;
+  let suspendCalls = 0;
+  let startedOscillators = 0;
+  let fakeNowMs = 1000;
+
+  class FakeAudioContext {
+    state: 'running' | 'suspended' | 'closed' = 'running';
+    currentTime = 0;
+    destination = {};
+    constructor() {
+      createdContexts += 1;
+    }
+    resume() {
+      resumeCalls += 1;
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    suspend() {
+      suspendCalls += 1;
+      this.state = 'suspended';
+      return Promise.resolve();
+    }
+    createOscillator() {
+      return {
+        type: 'sine',
+        frequency: {
+          setValueAtTime() {},
+          exponentialRampToValueAtTime() {},
+        },
+        connect() {},
+        start() {
+          startedOscillators += 1;
+        },
+        stop() {},
+      };
+    }
+    createGain() {
+      return {
+        gain: {
+          setValueAtTime() {},
+          linearRampToValueAtTime() {},
+          exponentialRampToValueAtTime() {},
+        },
+        connect() {},
+      };
+    }
+    createBiquadFilter() {
+      return {
+        type: 'lowpass',
+        frequency: { setValueAtTime() {} },
+        Q: { setValueAtTime() {} },
+        connect() {},
+      };
+    }
+  }
+
+  const windowListeners = new Map<string, Array<(e: unknown) => void>>();
+  const win: Record<string, unknown> = {
+    localStorage: storage,
+    AudioContext: FakeAudioContext,
+    addEventListener: (event: string, fn: (e: unknown) => void) => {
+      const arr = windowListeners.get(event) ?? [];
+      arr.push(fn);
+      windowListeners.set(event, arr);
+    },
+    removeEventListener: (event: string, fn: (e: unknown) => void) => {
+      const arr = windowListeners.get(event) ?? [];
+      windowListeners.set(
+        event,
+        arr.filter((item) => item !== fn),
+      );
+    },
+  };
+
+  const sandbox: Record<string, unknown> = {
+    window: win,
+    performance: { now: () => fakeNowMs },
+    Math,
+  };
+  vm.runInNewContext(SOUND_ENGINE_SOURCE, sandbox);
+
+  const factory = win.createSoundEngine as (o?: Record<string, unknown>) => SoundEngineInstance;
+  const engine = factory({
+    storage,
+    AudioContext: FakeAudioContext,
+    nowMs: () => fakeNowMs,
+  });
+
+  return {
+    engine,
+    storageMap,
+    advanceNow: (ms: number) => {
+      fakeNowMs += ms;
+    },
+    dispatchGesture: (event: 'pointerdown' | 'keydown') => {
+      for (const fn of [...(windowListeners.get(event) ?? [])]) {
+        fn({});
+      }
+    },
+    getMetrics: () => ({ createdContexts, resumeCalls, suspendCalls, startedOscillators }),
+  };
+}
+
+test('sound-engine is muted by default, gesture-gates AudioContext, persists preference, and throttles typing ticks', () => {
+  const h = createSoundEngineHarness();
+
+  // Strictly muted by default, zero AudioContext created on initial load
+  assert.equal(h.engine.isEnabled(), false);
+  assert.equal(h.engine.getState().hasContext, false);
+  assert.equal(h.getMetrics().createdContexts, 0);
+
+  // Playback calls while muted are silent no-ops and do not instantiate AudioContext
+  h.engine.playMorph('to-thinking');
+  h.engine.playTypingTick();
+  h.engine.playChipClick();
+  h.engine.playLakeDrop(0.2, -0.1);
+  h.engine.playBeaconPulse(-0.3, 0.2);
+  assert.equal(h.getMetrics().createdContexts, 0);
+  assert.equal(h.getMetrics().startedOscillators, 0);
+
+  // Explicit user toggle unmutes, initializes AudioContext, persists to localStorage, and plays enable chime
+  assert.equal(h.engine.toggle(), true);
+  assert.equal(h.storageMap.get('portfolio_ai_sound_enabled'), 'true');
+  assert.equal(h.getMetrics().createdContexts, 1);
+  assert.ok(h.getMetrics().startedOscillators >= 2);
+
+  // Typing ticks are throttled within 58ms window
+  const beforeTyping = h.getMetrics().startedOscillators;
+  h.engine.playTypingTick();
+  h.advanceNow(20);
+  h.engine.playTypingTick();
+  assert.equal(h.getMetrics().startedOscillators, beforeTyping + 1);
+  h.advanceNow(70);
+  h.engine.playTypingTick();
+  assert.equal(h.getMetrics().startedOscillators, beforeTyping + 2);
+
+  // Lake drop & Beacon pulse cues synthesize cleanly when enabled
+  const beforeInteractive = h.getMetrics().startedOscillators;
+  h.engine.playLakeDrop(0.4, -0.2);
+  h.engine.playBeaconPulse(-0.2, 0.1);
+  assert.ok(h.getMetrics().startedOscillators >= beforeInteractive + 4);
+
+  // Muting again persists 'false' and suspends AudioContext
+  assert.equal(h.engine.toggle(), false);
+  assert.equal(h.storageMap.get('portfolio_ai_sound_enabled'), 'false');
+  assert.equal(h.getMetrics().suspendCalls, 1);
+
+  // Returning visitor with saved 'true' still does NOT create AudioContext until first user gesture
+  const returning = createSoundEngineHarness({ initialSaved: 'true' });
+  assert.equal(returning.engine.isEnabled(), true);
+  assert.equal(returning.engine.getState().hasContext, false);
+  assert.equal(returning.getMetrics().createdContexts, 0);
+
+  returning.dispatchGesture('pointerdown');
+  assert.equal(returning.engine.getState().hasContext, true);
+  assert.equal(returning.getMetrics().createdContexts, 1);
+});
+
+test('buildSanitizedTurnTelemetry allowlists only client-visible fields and strips secrets, prompts, and model names', () => {
+  const helpers = loadHelpersOnly();
+
+  const clean = helpers.buildSanitizedTurnTelemetry(
+    {
+      reply: 'Loc builds distributed systems at Google.',
+      emotion: 'EXCITED',
+      sentiment: 'positive',
+      visual: 'google-system',
+      cards: [{ kicker: 'LINK', title: 'GitHub', desc: 'Repos', url: 'https://github.com/locphan2207' }],
+      followUps: ['How does live migration work?', 'What about ML serving?'],
+      sessionToken: 'secret-hmac-token',
+      systemPrompt: 'DO NOT LEAK',
+      model: 'internal-model-id',
+      apiKey: 'AIza-fake',
+    },
+    342.7,
+  );
+
+  assert.deepEqual({ ...clean }, {
+    emotion: 'excited',
+    sentiment: 'positive',
+    visual: 'google-system',
+    cardsCount: 1,
+    followUpsCount: 2,
+    latencyMs: 343,
+  });
+  const serialized = JSON.stringify(clean);
+  assert.equal(serialized.includes('secret-hmac-token'), false);
+  assert.equal(serialized.includes('DO NOT LEAK'), false);
+  assert.equal(serialized.includes('internal-model-id'), false);
+  assert.equal(serialized.includes('AIza-fake'), false);
+
+  // Unknown emotion/sentiment/visual clamp to safe defaults
+  const clamped = helpers.buildSanitizedTurnTelemetry(
+    {
+      emotion: 'unknown-emo',
+      sentiment: 'hacked',
+      visual: 'evil-widget',
+      cards: [],
+      followUps: [],
+    },
+    -50,
+  );
+  assert.deepEqual({ ...clamped }, {
+    emotion: 'idle',
+    sentiment: null,
+    visual: null,
+    cardsCount: 0,
+    followUpsCount: 0,
+    latencyMs: 0,
+  });
+});
+
+test('Under the Hood </> inspector is closed by default, toggles cleanly, shows sanitized last-turn JSON, and closes on Escape', async () => {
+  const harness = createClientHarness({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        reply: 'Here is how portfolio-ai is built.',
+        emotion: 'excited',
+        sentiment: 'positive',
+        visual: 'meta-architecture',
+        cards: [
+          {
+            kicker: '2026 PROJECT',
+            title: 'Interactive AI Portfolio (portfolio-ai)',
+            desc: '6,600-dot companion.',
+            url: null,
+          },
+        ],
+        followUps: ['What does Loc build at Google?'],
+        sessionToken: 'tok-should-never-appear-in-inspector',
+        systemPrompt: 'secret-prompt-should-never-appear',
+      }),
+    }),
+  });
+
+  // Closed by default
+  assert.equal(harness.inspectorDrawer.hidden, true);
+  assert.equal(harness.inspectorToggleBtn.getAttribute('aria-expanded'), 'false');
+
+  // Open via </> pill -> shows placeholder before first turn & 6,600 dots telemetry
+  harness.inspectorToggleBtn.click();
+  assert.equal(harness.inspectorDrawer.hidden, false);
+  assert.equal(harness.inspectorToggleBtn.getAttribute('aria-expanded'), 'true');
+  assert.equal(harness.inspDots.textContent, '6,600');
+  assert.equal(harness.inspChar.textContent, 'cat');
+  assert.match(harness.inspPayload.textContent, /Send a message to inspect/i);
+
+  // Send a chat turn -> inspector updates with sanitized JSON only
+  harness.submitPrompt('How is portfolio-ai built?');
+  await flushAsync(80);
+
+  const parsedPayload = JSON.parse(harness.inspPayload.textContent) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(parsedPayload).sort(), [
+    'cardsCount',
+    'emotion',
+    'followUpsCount',
+    'latencyMs',
+    'sentiment',
+    'visual',
+  ]);
+  assert.equal(parsedPayload.emotion, 'excited');
+  assert.equal(parsedPayload.sentiment, 'positive');
+  assert.equal(parsedPayload.visual, 'meta-architecture');
+  assert.equal(parsedPayload.cardsCount, 1);
+  assert.equal(parsedPayload.followUpsCount, 1);
+  assert.equal(typeof parsedPayload.latencyMs, 'number');
+  assert.equal(harness.inspPayload.textContent.includes('tok-should-never-appear'), false);
+  assert.equal(harness.inspPayload.textContent.includes('secret-prompt-should-never-appear'), false);
+
+  // New chat resets payload placeholder
+  harness.newChatBtn.click();
+  assert.match(harness.inspPayload.textContent, /Send a message to inspect/i);
+
+  // Escape closes the drawer
+  harness.dispatchWindowEvent('keydown', { key: 'Escape' });
+  assert.equal(harness.inspectorDrawer.hidden, true);
+  assert.equal(harness.inspectorToggleBtn.getAttribute('aria-expanded'), 'false');
+
+  // Reopen and close via close × button
+  harness.inspectorToggleBtn.click();
+  assert.equal(harness.inspectorDrawer.hidden, false);
+  harness.inspectorCloseBtn.click();
+  assert.equal(harness.inspectorDrawer.hidden, true);
+  assert.equal(harness.inspectorToggleBtn.getAttribute('aria-expanded'), 'false');
+});
+
+test('dots-engine exposes live smoothed fps, stateLabel, and beacon/lake onInteraction events', () => {
+  const dotsSource = fs.readFileSync(path.resolve(process.cwd(), 'public', 'dots-engine.js'), 'utf8');
+  let nowMs = 1000;
+  const rafQueue: Array<(t: number) => void> = [];
+  const interactions: Array<{ kind: string; u: number; v: number }> = [];
+  const canvas = new FakeElement('canvas', 'dotCanvas') as FakeElement & {
+    width: number;
+    height: number;
+    getContext(kind: string): unknown;
+  };
+  canvas.width = 1440;
+  canvas.height = 900;
+  canvas.getContext = () => ({ fillStyle: '#030407', setTransform() {}, fillRect() {} });
+
+  const dotWindow = new FakeElement('div') as FakeElement & {
+    getBoundingClientRect(): { top: number; bottom: number; height: number };
+  };
+  dotWindow.getBoundingClientRect = () => ({ top: 48, bottom: 360, height: 312 });
+
+  const win: Record<string, unknown> = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    devicePixelRatio: 1,
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+    requestAnimationFrame: (cb: (t: number) => void) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    },
+  };
+
+  vm.runInNewContext(dotsSource, {
+    window: win,
+    document: { querySelector: () => dotWindow },
+    performance: { now: () => nowMs },
+    requestAnimationFrame: win.requestAnimationFrame,
+    setTimeout,
+    clearTimeout,
+    Math,
+    Int32Array,
+    Set,
+  });
+
+  const factory = win.createUnifiedDotEngine as (
+    c: unknown,
+    o: Record<string, unknown>,
+  ) => {
+    getSnapshot(): { fps: number; stateLabel: string; thinkMode: string; dotCount: number };
+    startThinking(): { thinkMode: string; thinkLabel: string };
+    stopThinking(e?: string): void;
+    triggerCameo(k: string): boolean;
+  };
+  const engine = factory(canvas, {
+    initialCharacter: 'cat',
+    dotWindowEl: dotWindow,
+    onInteraction: (evt: { kind: string; u: number; v: number }) => interactions.push(evt),
+  });
+
+  for (let i = 0; i < 10; i++) {
+    nowMs += 16.67;
+    for (const cb of rafQueue.splice(0, rafQueue.length)) cb(nowMs);
+  }
+
+  const idleSnap = engine.getSnapshot();
+  assert.equal(idleSnap.dotCount, 6600);
+  assert.equal(idleSnap.stateLabel, 'CharacterIdle');
+  assert.ok(idleSnap.fps >= 50 && idleSnap.fps <= 70, `expected ~60 fps, got ${idleSnap.fps}`);
+
+  assert.equal(engine.triggerCameo('nodes'), true);
+  assert.equal(engine.getSnapshot().stateLabel, 'Cameo: nodes');
+
+  // Cycle through thinking modes until we hit both beacon and lake, verifying stateLabel & onInteraction
+  const seenModes = new Set<string>();
+  for (let i = 0; i < 6; i++) {
+    const info = engine.startThinking();
+    seenModes.add(info.thinkMode);
+    assert.match(engine.getSnapshot().stateLabel, /^Thinking: /);
+    if (info.thinkMode === 'beacon' || info.thinkMode === 'lake') {
+      canvas.dispatch('pointerdown', { clientX: 720, clientY: 200 });
+    }
+    engine.stopThinking('idle');
+  }
+  assert.ok(seenModes.has('beacon') && seenModes.has('lake'));
+  assert.ok(interactions.some((e) => e.kind === 'beacon'));
+  assert.ok(interactions.some((e) => e.kind === 'lake'));
+});
+
 
 
 

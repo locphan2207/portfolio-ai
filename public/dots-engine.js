@@ -22,6 +22,7 @@
 
   function createUnifiedDotEngine(canvas, options) {
     const onStateChange = (options && options.onStateChange) || function () {};
+    const onInteraction = (options && typeof options.onInteraction === 'function') ? options.onInteraction : function () {};
     const dotWindowEl = (options && options.dotWindowEl) || document.querySelector('.dot-window');
     const ctx = canvas.getContext('2d');
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -562,6 +563,7 @@
 
     let t = 0.6;
     let lastFrameMs = performance.now();
+    let smoothedFps = 0;
     let mouseX = 0, mouseY = 0, smoothMX = 0, smoothMY = 0;
     let beaconU = 0.12, beaconV = -0.08;
 
@@ -709,8 +711,10 @@
         if (thinkMode === 'beacon') {
           beaconU = cu;
           beaconV = cv;
+          onInteraction({ kind: 'beacon', u: cu, v: cv });
         } else if (thinkMode === 'lake') {
           userDribble = { u: cu, v: cv, startT: t };
+          onInteraction({ kind: 'lake', u: cu, v: cv });
         }
         return;
       }
@@ -1230,7 +1234,12 @@
     }
 
     function render(nowMs) {
-      const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
+      const rawFrameMs = nowMs - lastFrameMs;
+      if (rawFrameMs > 0.5 && rawFrameMs < 1000) {
+        const instFps = 1000 / rawFrameMs;
+        smoothedFps = smoothedFps === 0 ? instFps : (smoothedFps * 0.88 + instFps * 0.12);
+      }
+      const dtSec = Math.min(0.05, Math.max(0.001, rawFrameMs / 1000));
       lastFrameMs = nowMs;
 
       const canAutoCycle = !isThinkingState && !isTypingLocked && !isChatting && activeCameo === null && petAmt <= 0.02 && boopAmt <= 0.02;
@@ -2113,6 +2122,27 @@
       if (!reduceMotion) requestAnimationFrame(render);
     }
 
+    function getStateLabel() {
+      if (isThinkingState) {
+        return `Thinking: ${THINK_LABELS[thinkMode] || thinkMode}`;
+      }
+      if (activeCameo) {
+        return `Cameo: ${activeCameo}`;
+      }
+      if (activeEmo === 'error') {
+        return 'ErrorRecovery';
+      }
+      if (isTypingLocked) {
+        return 'CharacterTyping';
+      }
+      if (shouldShowCharacter()) {
+        if (petAmt > 0.08) return 'CharacterPetting';
+        if (boopAmt > 0.08) return 'CharacterBooping';
+        return 'CharacterIdle';
+      }
+      return 'FlyingWave';
+    }
+
     function getSnapshot() {
       return {
         character: charStyle,
@@ -2120,6 +2150,8 @@
         thinking: isThinkingState,
         thinkMode,
         thinkLabel: THINK_LABELS[thinkMode],
+        stateLabel: getStateLabel(),
+        fps: Math.round(smoothedFps),
         showingCharacter: shouldShowCharacter(),
         isTyping: isTypingLocked,
         isChatting,
