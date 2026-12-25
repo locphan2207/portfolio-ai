@@ -1620,9 +1620,11 @@
           cPitch = 0.24 + Math.sin(cameoElapsed * 1.4) * 0.08;
           cRoll = 0.08;
         } else if (renderCameoKind === 'card') {
-          cYaw = 0.35 + cameoElapsed * 2.15;
-          cPitch = 0.14 + Math.sin(cameoElapsed * 1.8) * 0.06;
-          cRoll = Math.sin(cameoElapsed * 1.3) * 0.06;
+          const flipPhase = Math.max(0, Math.min(1, (cameoElapsed - 0.85) / 0.95));
+          const smoothFlip = flipPhase * flipPhase * (3 - 2 * flipPhase);
+          cYaw = -0.24 + Math.sin(cameoElapsed * 1.4) * 0.14 + smoothFlip * Math.PI;
+          cPitch = 0.10 + Math.sin(cameoElapsed * 1.6) * 0.05;
+          cRoll = Math.sin(cameoElapsed * 1.2) * 0.04;
         } else if (renderCameoKind === 'wave') {
           cYaw = Math.sin(cameoElapsed * 1.35) * 0.42;
           cPitch = 0.22;
@@ -1845,21 +1847,22 @@
               cmSz = 0.92;
             }
           } else if (renderCameoKind === 'card') {
+            const frontFacing = cmCosY >= 0;
             if (cp.kind === 0) {
               // Luminous flashcard border rim
               cmR = 248; cmG = 226; cmB = 178;
-              cmE = 1.05 * depthShade;
-              cmSz = 1.30;
+              cmE = 1.08 * depthShade;
+              cmSz = 1.32;
             } else if (cp.kind === 1) {
               // Front Kanji stroke ('本')
               cmR = 255; cmG = 208; cmB = 112;
-              cmE = 1.24 * depthShade;
-              cmSz = 1.44;
+              cmE = (frontFacing ? 1.28 : 0.12) * depthShade;
+              cmSz = frontFacing ? 1.48 : 0.85;
             } else if (cp.kind === 3) {
               // Back study reading lines
               cmR = 98; cmG = 238; cmB = 202;
-              cmE = 1.10 * depthShade;
-              cmSz = 1.34;
+              cmE = (frontFacing ? 0.12 : 1.18) * depthShade;
+              cmSz = frontFacing ? 0.85 : 1.38;
             } else {
               // Soft card body dots
               cmR = 92; cmG = 136; cmB = 212;
