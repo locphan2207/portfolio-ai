@@ -315,6 +315,55 @@
       .trim();
   }
 
+  function detectCameoTopic(input) {
+    if (!input || typeof input !== 'object') return null;
+    const prompt = typeof input.prompt === 'string' ? input.prompt : '';
+    const reply = typeof input.reply === 'string' ? input.reply : '';
+    const visual = typeof input.visual === 'string' ? input.visual.trim().toLowerCase() : '';
+    const cards = Array.isArray(input.cards) ? input.cards : [];
+
+    const kanjiRe = /\bkanji\s*card\b|\bkanjicard\b|\bflashcards?\b|\bspaced\s+repetition\b/i;
+    const meridianRe = /\bmeridian\b|\bmeridianstock\b|\bsignal\s*read\b|\boption\s*chain\b|\bmarket\s*terminal\b/i;
+    const nodesRe = /\bgoogle\b|\bdistributed\s+(?:sql|systems?)\b|\bml\s+serving\b|\btwo-tower\b|\brpc\b|\bdatastore\b|\blive\s+migration\b|\bdual\s+writes?\b|\bbackend\b|\bprotocol\s+buffers?\b/i;
+
+    // 1. Explicit visual cues from backend
+    if (visual === 'google-system' || visual === 'ml-serving') {
+      return 'nodes';
+    }
+
+    // 2. Explicit user prompt topic intent
+    if (kanjiRe.test(prompt)) return 'card';
+    if (meridianRe.test(prompt)) return 'wave';
+    if (nodesRe.test(prompt)) return 'nodes';
+
+    // 3. Single-project featured cards (e.g., asking specifically about one project)
+    let hasKanjiCard = false;
+    let hasMeridianCard = false;
+    for (const card of cards) {
+      if (!card || typeof card !== 'object') continue;
+      const title = typeof card.title === 'string' ? card.title : '';
+      const url = typeof card.url === 'string' ? card.url.toLowerCase() : '';
+      if (url.startsWith('https://kanjicard.app') || /\bkanji\s*card\b/i.test(title)) {
+        hasKanjiCard = true;
+      }
+      if (url.startsWith('https://meridianstock.app') || /\bmeridian\b/i.test(title)) {
+        hasMeridianCard = true;
+      }
+    }
+    if (hasKanjiCard && !hasMeridianCard) return 'card';
+    if (hasMeridianCard && !hasKanjiCard) return 'wave';
+
+    // 4. Reply text cues (when the reply clearly focuses on one of the three domains)
+    const replyKanji = kanjiRe.test(reply);
+    const replyMeridian = meridianRe.test(reply);
+    const replyNodes = nodesRe.test(reply);
+    if (replyKanji && !replyMeridian) return 'card';
+    if (replyMeridian && !replyKanji) return 'wave';
+    if (replyNodes && !replyKanji && !replyMeridian) return 'nodes';
+
+    return null;
+  }
+
   window.__portfolioClientHelpers = {
     MAX_USER_MESSAGE_CHARS,
     MAX_NOTE_CONTACT_CHARS,
@@ -324,6 +373,7 @@
     OWNER_EMAIL,
     VERIFIED_PROFILE_LINKS,
     getFeaturedProjectAction,
+    detectCameoTopic,
     sanitizeFollowUpChips,
     sanitizePrompt,
     sanitizeNoteMessageClient,
@@ -526,6 +576,7 @@
     dotWindowEl,
     initialCharacter: initialParams.char
   });
+  window.__portfolioDotEngine = engine;
   syncChrome(engine.getSnapshot());
 
   function appendInlineMarkdown(parent, text) {
@@ -1996,6 +2047,15 @@
 
       // Thinking stops immediately the instant the answer arrives!
       engine.stopThinking(data.emotion || 'idle');
+      const cameoKind = detectCameoTopic({
+        prompt: q,
+        reply: replyText,
+        visual: data.visual || null,
+        cards: data.cards || []
+      });
+      if (cameoKind && typeof engine.triggerCameo === 'function') {
+        engine.triggerCameo(cameoKind);
+      }
       updateFollowUpChips(data.followUps);
       revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false);
     } catch (err) {

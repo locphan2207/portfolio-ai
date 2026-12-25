@@ -18,6 +18,12 @@ interface ClientHelpers {
     label: string;
     prompt: string;
   } | null;
+  detectCameoTopic(input: {
+    prompt?: string;
+    reply?: string;
+    visual?: string | null;
+    cards?: Array<{ title?: string; url?: string | null }>;
+  }): 'nodes' | 'card' | 'wave' | null;
   sanitizeFollowUpChips(raw: unknown): string[];
   sanitizePrompt(raw: unknown): string;
   parseCharacterParam(raw: unknown): 'cat' | 'reindeer' | null;
@@ -409,6 +415,10 @@ function createClientHarness(options: HarnessOptions) {
           emotion = emo;
           engineCalls.push({ method: 'setEmotion', args: [emo] });
           onStateChange(getSnapshot());
+        },
+        triggerCameo: (kind: string) => {
+          engineCalls.push({ method: 'triggerCameo', args: [kind] });
+          return true;
         },
         resetToIdle: () => {
           thinking = false;
@@ -1226,5 +1236,260 @@ test('public/admin.html includes Notes filter button and renders noteContact wit
   assert.match(adminHtml, /createTextNode\(s\.noteContact\.trim\(\)\)/);
   assert.equal(/innerHTML\s*=\s*(?!['"]['"])\S/.test(adminHtml), false);
 });
+
+test('detectCameoTopic maps Kanji Card, Meridian, and Google/distributed/ML turns cleanly and ignores off-topic turns', () => {
+  const helpers = loadHelpersOnly();
+
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'What does Loc build at Google?', reply: '', visual: 'google-system', cards: [] }),
+    'nodes',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'Tell me about ML serving', reply: '', visual: 'ml-serving', cards: [] }),
+    'nodes',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'How is Kanji Card built?', reply: '', visual: null, cards: [] }),
+    'card',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({
+      prompt: 'Tell me about that language app',
+      reply: 'It uses spaced repetition.',
+      visual: null,
+      cards: [{ title: 'Kanji Card', url: 'https://kanjicard.app' }],
+    }),
+    'card',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'How is Meridian built?', reply: '', visual: null, cards: [] }),
+    'wave',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({
+      prompt: 'Tell me about his market terminal',
+      reply: 'Signal Read runs 11 independent checks.',
+      visual: null,
+      cards: [{ title: 'Meridian', url: 'https://meridianstock.app' }],
+    }),
+    'wave',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'Hi there!', reply: 'Hello! How can I help you today?', visual: null, cards: [] }),
+    null,
+  );
+});
+
+test('chat-client triggers topic cameo after stopThinking without disrupting final emotion', async () => {
+  const harness = createClientHarness({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        reply: 'Kanji Card is a flashcard app built around spaced repetition.',
+        emotion: 'excited',
+        cards: [{ kicker: 'Side project', title: 'Kanji Card', desc: 'Kanji flashcards.', url: 'https://kanjicard.app' }],
+        visual: null,
+        followUps: [],
+      }),
+    }),
+  });
+
+  harness.submitPrompt('How is Kanji Card built?');
+  await flushAsync(60);
+
+  const stopIdx = harness.engineCalls.findIndex((c) => c.method === 'stopThinking' && c.args[0] === 'excited');
+  const cameoIdx = harness.engineCalls.findIndex((c) => c.method === 'triggerCameo' && c.args[0] === 'card');
+  assert.ok(stopIdx >= 0, 'expected stopThinking("excited")');
+  assert.ok(cameoIdx > stopIdx, 'expected triggerCameo("card") right after stopThinking');
+});
+
+interface DotsEngineTestHarness {
+  engine: {
+    reduceMotion: boolean;
+    getCharacter(): 'cat' | 'reindeer';
+    getSnapshot(): {
+      character: 'cat' | 'reindeer';
+      emotion: string;
+      thinking: boolean;
+      showingCharacter: boolean;
+      isTyping: boolean;
+      isChatting: boolean;
+      cameo: string | null;
+      petting: boolean;
+      booping: boolean;
+      dotCount: number;
+    };
+    getCharBounds(): {
+      valid: boolean;
+      centerX: number;
+      centerY: number;
+      radiusPx: number;
+      noseX: number;
+      noseY: number;
+      noseRadiusPx: number;
+    };
+    triggerPet(): boolean;
+    triggerBoop(): boolean;
+    triggerCameo(kind: string): boolean;
+    cancelCameo(): void;
+    setTyping(opts: { typing: boolean; progress?: number; emotion?: string; bounce?: boolean }): void;
+    startThinking(): { thinkMode: string; thinkLabel: string };
+    stopThinking(emotion?: string): void;
+    triggerError(): void;
+    resetToIdle(): void;
+  };
+  canvas: FakeElement;
+  stepFrames(count: number, dtMs?: number): void;
+}
+
+function createDotsEngineHarness(opts: {
+  initialCharacter: 'cat' | 'reindeer';
+  reduceMotion?: boolean;
+}): DotsEngineTestHarness {
+  const dotsSource = fs.readFileSync(path.resolve(process.cwd(), 'public', 'dots-engine.js'), 'utf8');
+  let nowMs = 1000;
+  const rafQueue: Array<(t: number) => void> = [];
+  const canvas = new FakeElement('canvas', 'dotCanvas') as FakeElement & {
+    width: number;
+    height: number;
+    getContext(kind: string): unknown;
+  };
+  canvas.width = 1440;
+  canvas.height = 900;
+  canvas.getContext = () => ({
+    fillStyle: '#030407',
+    setTransform() {},
+    fillRect() {},
+  });
+
+  const dotWindow = new FakeElement('div') as FakeElement & {
+    getBoundingClientRect(): { top: number; bottom: number; height: number };
+  };
+  dotWindow.getBoundingClientRect = () => ({ top: 48, bottom: 360, height: 312 });
+
+  const win: Record<string, unknown> = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    devicePixelRatio: 1,
+    matchMedia: (query: string) => ({
+      matches: query.includes('prefers-reduced-motion') ? Boolean(opts.reduceMotion) : true,
+    }),
+    addEventListener() {},
+    requestAnimationFrame: (cb: (t: number) => void) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    },
+  };
+
+  const sandbox: Record<string, unknown> = {
+    window: win,
+    document: {
+      querySelector: () => dotWindow,
+    },
+    performance: {
+      now: () => nowMs,
+    },
+    requestAnimationFrame: win.requestAnimationFrame,
+    setTimeout,
+    clearTimeout,
+    Math,
+    Int32Array,
+    Set,
+  };
+
+  vm.runInNewContext(dotsSource, sandbox);
+  const factory = win.createUnifiedDotEngine as (
+    canvasEl: unknown,
+    options: Record<string, unknown>,
+  ) => DotsEngineTestHarness['engine'];
+  const engine = factory(canvas, {
+    initialCharacter: opts.initialCharacter,
+    dotWindowEl: dotWindow,
+  });
+
+  const stepFrames = (count: number, dtMs = 16.6) => {
+    for (let i = 0; i < count; i++) {
+      nowMs += dtMs;
+      const batch = rafQueue.splice(0, rafQueue.length);
+      for (const cb of batch) cb(nowMs);
+    }
+  };
+
+  return { engine, canvas, stepFrames };
+}
+
+test('dots-engine supports Cat pet & Reindeer boop via pointer hit-testing with 6,600-dot conservation and clean yield', () => {
+  const cat = createDotsEngineHarness({ initialCharacter: 'cat' });
+  cat.stepFrames(25);
+  assert.equal(cat.engine.getSnapshot().dotCount, 6600);
+  const catBounds = cat.engine.getCharBounds();
+  assert.equal(catBounds.valid, true);
+
+  // Pointer rub across Cat head/ears triggers petting
+  cat.canvas.dispatch('pointermove', { clientX: catBounds.centerX - 24, clientY: catBounds.centerY - 20 });
+  cat.canvas.dispatch('pointermove', { clientX: catBounds.centerX + 20, clientY: catBounds.centerY - 20 });
+  assert.equal(cat.engine.getSnapshot().petting, true);
+
+  // Entering typing or Thinking immediately yields petting
+  cat.engine.setTyping({ typing: true, progress: 0.4, emotion: 'excited', bounce: true });
+  assert.equal(cat.engine.getSnapshot().petting, false);
+
+  // Reindeer nose boop via pointerdown
+  const deer = createDotsEngineHarness({ initialCharacter: 'reindeer' });
+  deer.stepFrames(25);
+  assert.equal(deer.engine.getSnapshot().dotCount, 6600);
+  const deerBounds = deer.engine.getCharBounds();
+  assert.equal(deerBounds.valid, true);
+
+  deer.canvas.dispatch('pointerdown', { clientX: deerBounds.noseX, clientY: deerBounds.noseY });
+  assert.equal(deer.engine.getSnapshot().booping, true);
+
+  deer.engine.startThinking();
+  assert.equal(deer.engine.getSnapshot().booping, false);
+});
+
+test('dots-engine triggerCameo supports nodes/card/wave, auto-returns, cancels cleanly, and respects reduced motion', () => {
+  const h = createDotsEngineHarness({ initialCharacter: 'cat' });
+  h.stepFrames(20);
+
+  assert.equal(h.engine.triggerCameo('unknown'), false);
+  assert.equal(h.engine.triggerCameo('nodes'), true);
+  assert.equal(h.engine.getSnapshot().cameo, 'nodes');
+  assert.equal(h.engine.getSnapshot().dotCount, 6600);
+
+  // Auto-returns to companion after ~2.4s hold (step 160 frames @ 20ms = 3.2s)
+  h.stepFrames(160, 20);
+  assert.equal(h.engine.getSnapshot().cameo, null);
+
+  // Cancels cleanly on typing, Thinking, error, and resetToIdle
+  assert.equal(h.engine.triggerCameo('card'), true);
+  assert.equal(h.engine.getSnapshot().cameo, 'card');
+  h.engine.setTyping({ typing: true, progress: 0.2, emotion: 'excited' });
+  assert.equal(h.engine.getSnapshot().cameo, null);
+  h.engine.setTyping({ typing: false });
+
+  assert.equal(h.engine.triggerCameo('wave'), true);
+  assert.equal(h.engine.getSnapshot().cameo, 'wave');
+  h.engine.startThinking();
+  assert.equal(h.engine.getSnapshot().cameo, null);
+  h.engine.stopThinking('idle');
+
+  assert.equal(h.engine.triggerCameo('nodes'), true);
+  h.engine.triggerError();
+  assert.equal(h.engine.getSnapshot().cameo, null);
+  h.engine.resetToIdle();
+
+  // prefers-reduced-motion: reduce disables cameos and pet/boop motion bursts
+  const reduced = createDotsEngineHarness({ initialCharacter: 'reindeer', reduceMotion: true });
+  reduced.stepFrames(5);
+  assert.equal(reduced.engine.reduceMotion, true);
+  assert.equal(reduced.engine.triggerCameo('nodes'), false);
+  assert.equal(reduced.engine.triggerBoop(), false);
+  assert.equal(reduced.engine.getSnapshot().cameo, null);
+  assert.equal(reduced.engine.getSnapshot().booping, false);
+  assert.equal(reduced.engine.getSnapshot().dotCount, 6600);
+});
+
 
 

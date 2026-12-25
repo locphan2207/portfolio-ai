@@ -137,8 +137,234 @@
       return out;
     }
 
+    /* ── Build 3D Cameo Point Clouds (exact TOTAL = 6,600 dots each) ── */
+    const VALID_CAMEOS = new Set(['nodes', 'card', 'wave']);
+
+    function buildNodesCameo(total) {
+      const out = [];
+      const nodeDefs = [
+        { x: 0.00, y: 0.00, z: 0.00, r: 0.20, isHub: true },
+        { x: -0.78, y: -0.34, z: 0.24, r: 0.13, isHub: false },
+        { x: 0.78, y: -0.30, z: 0.22, r: 0.13, isHub: false },
+        { x: -0.72, y: 0.36, z: -0.26, r: 0.13, isHub: false },
+        { x: 0.74, y: 0.34, z: -0.24, r: 0.13, isHub: false },
+        { x: 0.02, y: -0.76, z: -0.18, r: 0.13, isHub: false },
+        { x: -0.04, y: 0.74, z: 0.26, r: 0.13, isHub: false },
+        { x: 0.00, y: 0.04, z: -0.80, r: 0.125, isHub: false }
+      ];
+      const dotsPerNode = 420;
+      const unitSphere = buildEqualAreaRings(dotsPerNode);
+      for (let n = 0; n < nodeDefs.length; n++) {
+        const nd = nodeDefs[n];
+        for (let k = 0; k < unitSphere.length; k++) {
+          const sp = unitSphere[k];
+          out.push({
+            x: nd.x + sp.x * nd.r,
+            y: nd.y + sp.y * nd.r,
+            z: nd.z + sp.z * nd.r,
+            kind: nd.isHub ? 0 : 1,
+            phase: n * 0.75 + sp.y * 0.5
+          });
+        }
+      }
+
+      const edges = [
+        [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [0, 7],
+        [1, 5], [2, 5], [1, 3], [2, 4], [3, 6], [4, 6], [1, 7], [2, 7], [5, 7]
+      ];
+      const dotsPerEdge = 150;
+      for (let e = 0; e < edges.length; e++) {
+        const a = nodeDefs[edges[e][0]];
+        const b = nodeDefs[edges[e][1]];
+        for (let k = 0; k < dotsPerEdge; k++) {
+          const u = (k + 0.5) / dotsPerEdge;
+          const jitterAng = k * 2.399;
+          const tubeR = 0.014;
+          out.push({
+            x: a.x + (b.x - a.x) * u + Math.cos(jitterAng) * tubeR,
+            y: a.y + (b.y - a.y) * u + Math.sin(jitterAng) * tubeR,
+            z: a.z + (b.z - a.z) * u,
+            kind: 2,
+            phase: u + e * 0.19
+          });
+        }
+      }
+
+      const ringRemaining = Math.max(0, total - out.length);
+      for (let k = 0; k < ringRemaining; k++) {
+        const ang = (k / Math.max(1, ringRemaining)) * Math.PI * 2;
+        const rad = 1.02 + Math.sin(ang * 6) * 0.025;
+        const tilt = 0.42;
+        const rx = Math.cos(ang) * rad;
+        const ry = Math.sin(ang) * rad * Math.sin(tilt);
+        const rz = Math.sin(ang) * rad * Math.cos(tilt);
+        out.push({ x: rx, y: ry, z: rz, kind: 3, phase: ang });
+      }
+      return out.slice(0, total);
+    }
+
+    function isKanjiHonStroke(nx, ny) {
+      // Stylized Kanji '本' (origin / book) in normalized card coords nx, ny in [-1, 1]
+      const topBar = Math.abs(ny + 0.30) <= 0.075 && Math.abs(nx) <= 0.54;
+      const spine = Math.abs(nx) <= 0.072 && ny >= -0.66 && ny <= 0.66;
+      const lowerBar = Math.abs(ny - 0.32) <= 0.072 && Math.abs(nx) <= 0.34;
+      // Left and right sweeping strokes from (0, -0.26) downward
+      let leftSweep = false;
+      let rightSweep = false;
+      if (ny >= -0.26 && ny <= 0.48) {
+        const s = (ny + 0.26) / 0.74;
+        const xL = -Math.pow(s, 1.15) * 0.56;
+        const xR = Math.pow(s, 1.15) * 0.56;
+        if (Math.abs(nx - xL) <= 0.068) leftSweep = true;
+        if (Math.abs(nx - xR) <= 0.068) rightSweep = true;
+      }
+      return topBar || spine || lowerBar || leftSweep || rightSweep;
+    }
+
+    function buildCardCameo(total) {
+      const out = [];
+      const halfW = 0.64, halfH = 0.84, halfD = 0.045;
+      const borderCount = 1200;
+      const perim = (halfW * 2 + halfH * 2) * 2;
+      for (let k = 0; k < borderCount; k++) {
+        const layer = k % 3;
+        const zOff = (layer - 1) * halfD;
+        const d = ((Math.floor(k / 3) / (borderCount / 3)) * perim) % perim;
+        let x = 0, y = 0;
+        const w2 = halfW * 2, h2 = halfH * 2;
+        if (d < w2) { x = -halfW + d; y = -halfH; }
+        else if (d < w2 + h2) { x = halfW; y = -halfH + (d - w2); }
+        else if (d < w2 * 2 + h2) { x = halfW - (d - w2 - h2); y = halfH; }
+        else { x = -halfW; y = halfH - (d - w2 * 2 - h2); }
+        out.push({ x, y, z: zOff, kind: 0, phase: d / perim });
+      }
+
+      const faceTotal = total - out.length;
+      const frontCount = Math.floor(faceTotal / 2);
+      const backCount = faceTotal - frontCount;
+
+      function pushFaceGrid(count, zFace, isFront) {
+        const cols = 45;
+        const rows = Math.ceil(count / cols);
+        let written = 0;
+        for (let r = 0; r < rows && written < count; r++) {
+          const ny = (r / Math.max(1, rows - 1)) * 2 - 1;
+          for (let c = 0; c < cols && written < count; c++) {
+            const nx = (c / Math.max(1, cols - 1)) * 2 - 1;
+            const x = nx * (halfW - 0.06);
+            const y = ny * (halfH - 0.06);
+            let kind;
+            if (isFront) {
+              kind = isKanjiHonStroke(nx, ny) ? 1 : 2;
+            } else {
+              const bar1 = Math.abs(ny + 0.34) <= 0.06 && Math.abs(nx) <= 0.56;
+              const bar2 = Math.abs(ny - 0.02) <= 0.055 && Math.abs(nx) <= 0.44;
+              const bar3 = Math.abs(ny - 0.34) <= 0.055 && Math.abs(nx) <= 0.32;
+              kind = (bar1 || bar2 || bar3) ? 3 : 4;
+            }
+            out.push({ x, y, z: zFace, kind, phase: (nx + ny) * 0.5 });
+            written++;
+          }
+        }
+      }
+
+      pushFaceGrid(frontCount, halfD, true);
+      pushFaceGrid(backCount, -halfD, false);
+      return out.slice(0, total);
+    }
+
+    function buildWaveCameo(total) {
+      const out = [];
+      // 1) Flowing 3D market trend ribbon (3,600 dots)
+      const ribbonCols = 120, ribbonRows = 30;
+      for (let r = 0; r < ribbonRows; r++) {
+        const v = (r / (ribbonRows - 1)) * 2 - 1;
+        for (let c = 0; c < ribbonCols; c++) {
+          const u = c / (ribbonCols - 1);
+          const x = (u * 2 - 1) * 1.18;
+          // Ascending bullish curve with realistic consolidation waves
+          const trend = 0.34 - u * 0.66 - Math.sin(u * Math.PI * 2.6) * 0.16 - Math.sin(u * Math.PI * 5.2) * 0.055;
+          const z = v * 0.34;
+          const y = trend + Math.cos(u * 6.0 + v * 2.2) * 0.04;
+          out.push({ x, y, z, kind: 0, phase: u, bull: 1 });
+        }
+      }
+
+      // 2) 9 crisp 3D candlestick pillars hovering along the trend (9 * 220 = 1,980 dots)
+      const candles = [
+        { u: 0.10, open: 0.24, close: 0.10, high: 0.02, low: 0.32, bull: 1 },
+        { u: 0.20, open: 0.11, close: 0.19, high: 0.04, low: 0.27, bull: 0 },
+        { u: 0.30, open: 0.18, close: -0.02, high: -0.10, low: 0.24, bull: 1 },
+        { u: 0.40, open: -0.01, close: 0.09, high: -0.09, low: 0.16, bull: 0 },
+        { u: 0.50, open: 0.08, close: -0.14, high: -0.22, low: 0.14, bull: 1 },
+        { u: 0.60, open: -0.12, close: -0.28, high: -0.36, low: -0.06, bull: 1 },
+        { u: 0.70, open: -0.26, close: -0.16, high: -0.34, low: -0.09, bull: 0 },
+        { u: 0.80, open: -0.18, close: -0.40, high: -0.50, low: -0.12, bull: 1 },
+        { u: 0.90, open: -0.38, close: -0.58, high: -0.68, low: -0.32, bull: 1 }
+      ];
+      const dotsPerCandle = 220;
+      for (let ci = 0; ci < candles.length; ci++) {
+        const cd = candles[ci];
+        const cxC = (cd.u * 2 - 1) * 1.12;
+        const bodyTop = Math.min(cd.open, cd.close);
+        const bodyBot = Math.max(cd.open, cd.close);
+        for (let k = 0; k < dotsPerCandle; k++) {
+          if (k < 44) {
+            // Wick
+            const wu = k / 43;
+            const wy = cd.high + (cd.low - cd.high) * wu;
+            out.push({ x: cxC, y: wy, z: 0.06, kind: 1, phase: cd.u, bull: cd.bull });
+          } else {
+            // 3D cylindrical/box candlestick body
+            const bk = k - 44;
+            const rings = 16;
+            const perRing = 11;
+            const ring = Math.floor(bk / perRing);
+            const ang = ((bk % perRing) / perRing) * Math.PI * 2;
+            const bu = ring / Math.max(1, rings - 1);
+            const rad = 0.044;
+            out.push({
+              x: cxC + Math.cos(ang) * rad,
+              y: bodyTop + (bodyBot - bodyTop) * bu,
+              z: 0.06 + Math.sin(ang) * rad,
+              kind: 1,
+              phase: cd.u,
+              bull: cd.bull
+            });
+          }
+        }
+      }
+
+      // 3) Subtle 3D baseline grid plane underneath (remaining 1,020 dots)
+      const gridRemaining = Math.max(0, total - out.length);
+      const gCols = 51;
+      const gRows = Math.ceil(gridRemaining / gCols);
+      let gw = 0;
+      for (let r = 0; r < gRows && gw < gridRemaining; r++) {
+        const vz = (r / Math.max(1, gRows - 1)) * 2 - 1;
+        for (let c = 0; c < gCols && gw < gridRemaining; c++) {
+          const ux = c / Math.max(1, gCols - 1);
+          out.push({
+            x: (ux * 2 - 1) * 1.24,
+            y: 0.50,
+            z: vz * 0.48,
+            kind: 2,
+            phase: ux,
+            bull: 1
+          });
+          gw++;
+        }
+      }
+      return out.slice(0, total);
+    }
+
     const MINI_DOTS_PER_SPHERE = 900;
     const miniSpherePts = buildEqualAreaRings(MINI_DOTS_PER_SPHERE);
+    const cameoMaps = {
+      nodes: buildNodesCameo(TOTAL),
+      card: buildCardCameo(TOTAL),
+      wave: buildWaveCameo(TOTAL)
+    };
 
     const rawHead = buildEqualAreaRings(TOTAL);
     const charSphere = rawHead.map(({ x, y, z }) => {
@@ -149,11 +375,15 @@
       const dEar = Math.hypot((absX - 0.54) / 0.30, (y + 0.72) / 0.30, (z - 0.04) / 0.42);
       let cxCat = x * 1.09, cyCat = y * 0.91 + 0.06, czCat = z * 0.94;
       let isCatInnerEar = false;
+      let catEarSide = 0;
+      let catEarWeight = 0;
       if (dEar < 1.0 && y < -0.34) {
         const lift = Math.pow(1 - dEar, 1.38) * 0.48;
         cxCat += signX * lift * 0.30;
         cyCat -= lift * 0.96;
         czCat += lift * 0.05;
+        catEarSide = signX;
+        catEarWeight = Math.min(1, lift / 0.36);
         if (z > 0.04 && dEar < 0.54 && y < -0.52) isCatInnerEar = true;
       }
       if (y > 0.05 && y < 0.65) {
@@ -173,7 +403,7 @@
 
       return {
         x, y, z,
-        cxCat, cyCat, czCat, isCatInnerEar,
+        cxCat, cyCat, czCat, isCatInnerEar, catEarSide, catEarWeight,
         cxDeer, cyDeer, czDeer, isDeerInnerEar
       };
     });
@@ -212,7 +442,8 @@
           u, v, r, c,
           dist: Math.hypot(u, v),
           sx: cs.x, sy: cs.y, sz: cs.z,
-          cxCat: cs.cxCat, cyCat: cs.cyCat, czCat: cs.czCat, isCatInnerEar: cs.isCatInnerEar,
+          cxCat: cs.cxCat, cyCat: cs.cyCat, czCat: cs.czCat,
+          isCatInnerEar: cs.isCatInnerEar, catEarSide: cs.catEarSide, catEarWeight: cs.catEarWeight,
           cxDeer: cs.cxDeer, cyDeer: cs.cyDeer, czDeer: cs.czDeer, isDeerInnerEar: cs.isDeerInnerEar,
           fxRank: fxRankArr[idx],
           antlerRank: antlerRankArr[idx],
@@ -271,6 +502,60 @@
     let cycleElapsed = 0;
     let autoShowsChar = reduceMotion || hasExplicitChar;
 
+    const PET_DECAY_SEC = 1.45;
+    const BOOP_DECAY_SEC = 1.35;
+    let petAmt = 0;
+    let petDir = 1;
+    let petRubAccum = 0;
+    let lastPetX = null;
+    let lastPetY = null;
+    let lastPetMs = 0;
+    let boopAmt = 0;
+    let boopPhase = 0;
+    let lastPettingState = false;
+    let lastBoopingState = false;
+
+    const charBounds = {
+      valid: false,
+      centerX: 0,
+      centerY: 0,
+      radiusPx: 0,
+      noseX: 0,
+      noseY: 0,
+      noseRadiusPx: 0
+    };
+
+    // Idle micro-behavior schedulers (#25)
+    let blinkTimer = 1.8 + Math.random() * 2.2;
+    let blinkProgress = -1;
+    let blinkDoublePending = false;
+    let earTwitchTimer = 3.0 + Math.random() * 4.2;
+    let earTwitchProgress = -1;
+    let earTwitchSide = 1;
+    let earTwitchAmt = 0;
+    let glanceTimer = 4.2 + Math.random() * 4.8;
+    let glanceDuration = 1.45;
+    let glanceElapsed = -1;
+    let glanceTargetYaw = 0;
+    let glanceTargetPitch = 0;
+    let glanceTargetRoll = 0;
+    let glanceYaw = 0;
+    let glancePitch = 0;
+    let glanceRoll = 0;
+    let antlerTiltTimer = 3.6 + Math.random() * 4.6;
+    let antlerTiltDuration = 1.45;
+    let antlerTiltElapsed = -1;
+    let antlerTiltDir = 1;
+    let antlerTiltRoll = 0;
+    let antlerNodPitch = 0;
+
+    // Topic-aware 3D cameo morph state (#14)
+    const CAMEO_HOLD_SEC = 2.4;
+    let activeCameo = null;
+    let renderCameoKind = 'nodes';
+    let cameoElapsed = 0;
+    let cameoBlend = 0;
+
     let thinkBlend = 0;
     let charBlend = reduceMotion ? 1 : 0;
     let headYaw = 0, headPitch = 0, headRoll = 0;
@@ -282,10 +567,127 @@
 
     const fineHoverQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
 
+    function clearCompanionInteractions(notify) {
+      const wasActive = lastPettingState || lastBoopingState;
+      petAmt = 0;
+      boopAmt = 0;
+      boopPhase = 0;
+      petRubAccum = 0;
+      lastPetX = null;
+      lastPetY = null;
+      lastPettingState = false;
+      lastBoopingState = false;
+      if (notify && wasActive) {
+        onStateChange(getSnapshot());
+      }
+    }
+
+    function cancelCameo(notify) {
+      if (activeCameo !== null) {
+        activeCameo = null;
+        cameoElapsed = 0;
+        if (notify) onStateChange(getSnapshot());
+      }
+    }
+
+    function canInteractWithCompanion() {
+      return (
+        !reduceMotion &&
+        !isThinkingState &&
+        !isTypingLocked &&
+        shouldShowCharacter() &&
+        charBlend > 0.65 &&
+        cameoBlend < 0.15 &&
+        activeEmo !== 'error' &&
+        charBounds.valid
+      );
+    }
+
+    function isInsideCatHeadZone(clientX, clientY) {
+      const r = charBounds.radiusPx;
+      if (r <= 0) return false;
+      const dist = Math.hypot(clientX - charBounds.centerX, clientY - (charBounds.centerY - r * 0.14));
+      return dist <= r * 1.28 && clientY <= charBounds.centerY + r * 0.42;
+    }
+
+    function isInsideDeerNoseZone(clientX, clientY) {
+      const r = charBounds.radiusPx;
+      if (r <= 0) return false;
+      const dNose = Math.hypot(clientX - charBounds.noseX, clientY - charBounds.noseY);
+      if (dNose <= Math.max(32, r * 0.46)) return true;
+      const dFace = Math.hypot(clientX - charBounds.centerX, clientY - charBounds.centerY);
+      return dFace <= r * 0.78;
+    }
+
+    function triggerPetReaction(dir) {
+      if (reduceMotion || isThinkingState || isTypingLocked || activeEmo === 'error' || activeCameo) {
+        return false;
+      }
+      if (charStyle !== 'cat') return false;
+      autoShowsChar = true;
+      cycleElapsed = 0;
+      petAmt = 1.0;
+      petDir = dir < 0 ? -1 : 1;
+      if (!lastPettingState) {
+        lastPettingState = true;
+        onStateChange(getSnapshot());
+      }
+      return true;
+    }
+
+    function triggerBoopReaction() {
+      if (reduceMotion || isThinkingState || isTypingLocked || activeEmo === 'error' || activeCameo) {
+        return false;
+      }
+      if (charStyle !== 'reindeer') return false;
+      autoShowsChar = true;
+      cycleElapsed = 0;
+      boopAmt = 1.0;
+      boopPhase = 0;
+      if (!lastBoopingState) {
+        lastBoopingState = true;
+        onStateChange(getSnapshot());
+      }
+      return true;
+    }
+
     window.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch' || !fineHoverQuery.matches) return;
       mouseX = (e.clientX / Math.max(1, W)) * 2 - 1;
       mouseY = (e.clientY / Math.max(1, H)) * 2 - 1;
+    }, { passive: true });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (charStyle !== 'cat' || !canInteractWithCompanion()) {
+        petRubAccum = 0;
+        lastPetX = null;
+        lastPetY = null;
+        return;
+      }
+      if (!isInsideCatHeadZone(e.clientX, e.clientY)) {
+        petRubAccum = 0;
+        lastPetX = null;
+        lastPetY = null;
+        return;
+      }
+      const now = performance.now();
+      if (lastPetX !== null && lastPetY !== null && now - lastPetMs < 420) {
+        const dx = e.clientX - lastPetX;
+        const dy = e.clientY - lastPetY;
+        const step = Math.hypot(dx, dy);
+        if (step > 1.5 && step < 180) {
+          petRubAccum += step;
+          if (petRubAccum >= 22) {
+            triggerPetReaction(dx !== 0 ? Math.sign(dx) : petDir);
+            petRubAccum = 0;
+          }
+        }
+      } else {
+        petRubAccum = 0;
+      }
+      lastPetX = e.clientX;
+      lastPetY = e.clientY;
+      lastPetMs = now;
     }, { passive: true });
 
     function resetTouchPointer(e) {
@@ -293,25 +695,36 @@
         mouseX = 0;
         mouseY = 0;
       }
+      lastPetX = null;
+      lastPetY = null;
+      petRubAccum = 0;
     }
     window.addEventListener('pointerup', resetTouchPointer, { passive: true });
     window.addEventListener('pointercancel', resetTouchPointer, { passive: true });
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (!isThinkingState) return;
-      const cu = ((e.clientX / Math.max(1, W)) * 2 - 1) * 0.9;
-      const cv = ((e.clientY / Math.max(1, H)) * 2 - 1) * 0.9;
-      if (thinkMode === 'beacon') {
-        beaconU = cu;
-        beaconV = cv;
-      } else if (thinkMode === 'lake') {
-        userDribble = { u: cu, v: cv, startT: t };
+      if (isThinkingState) {
+        const cu = ((e.clientX / Math.max(1, W)) * 2 - 1) * 0.9;
+        const cv = ((e.clientY / Math.max(1, H)) * 2 - 1) * 0.9;
+        if (thinkMode === 'beacon') {
+          beaconU = cu;
+          beaconV = cv;
+        } else if (thinkMode === 'lake') {
+          userDribble = { u: cu, v: cv, startT: t };
+        }
+        return;
       }
-    });
+      if (!canInteractWithCompanion()) return;
+      if (charStyle === 'cat' && isInsideCatHeadZone(e.clientX, e.clientY)) {
+        triggerPetReaction(e.clientX >= charBounds.centerX ? 1 : -1);
+      } else if (charStyle === 'reindeer' && isInsideDeerNoseZone(e.clientX, e.clientY)) {
+        triggerBoopReaction();
+      }
+    }, { passive: true });
 
     function shouldShowCharacter() {
       if (isThinkingState) return false;
-      if (isTypingLocked || isChatting) return true;
+      if (isTypingLocked || isChatting || activeCameo !== null) return true;
       return autoShowsChar;
     }
 
@@ -320,12 +733,28 @@
       const sx = p.sx, sy = p.sy, sz = p.sz;
       const isCat = (style === 'cat');
       const isDeer = (style === 'reindeer');
+      const catPet = isCat ? petAmt : 0;
+      const deerBoop = isDeer ? boopAmt : 0;
 
       if (isCat && p.isCatInnerEar) {
-        return { rC: 255, gC: 146, bC: 186, bright: 0.72, sz: 1.24, popZ: 0.012 };
+        return {
+          rC: 255,
+          gC: Math.round(146 + catPet * 28),
+          bC: Math.round(186 + catPet * 16),
+          bright: 0.72 + catPet * 0.34,
+          sz: 1.24 + catPet * 0.16,
+          popZ: 0.012 + catPet * 0.008
+        };
       }
       if (isDeer && p.isDeerInnerEar) {
-        return { rC: 255, gC: 186, bC: 142, bright: 0.72, sz: 1.22, popZ: 0.012 };
+        return {
+          rC: 255,
+          gC: 186,
+          bC: 142,
+          bright: 0.72 + deerBoop * 0.24,
+          sz: 1.22 + deerBoop * 0.12,
+          popZ: 0.012
+        };
       }
 
       if (sz <= 0.14) return null;
@@ -338,10 +767,11 @@
       const dy = sy - eyBase;
 
       let hitEye = false, hitGlint = false, hitMouth = false;
-      let hitNose = false, hitCheek = false, hitWhisker = false;
+      let hitNose = false, hitNoseHalo = false, hitCheek = false, hitWhisker = false;
       let inDarkMargin = false;
+      const happyInteractEyes = (catPet > 0.22 || deerBoop > 0.22) && (emo === 'idle' || emo === 'sleepy');
 
-      if (emo === 'laughing') {
+      if (emo === 'laughing' || happyInteractEyes) {
         const halfW = 0.155;
         if (Math.abs(dx) <= halfW) {
           const yArc = (eyBase + 0.025) - Math.cos((dx / halfW) * Math.PI * 0.5) * 0.11;
@@ -424,10 +854,13 @@
         if (Math.hypot(sx / 0.048, (sy - ny) / 0.032) <= 1.0) hitNose = true;
       } else if (isDeer) {
         const ny = (emo === 'excited') ? 0.115 : 0.095;
-        const nD = Math.hypot(sx / 0.098, (sy - ny) / 0.078);
+        const swell = 1 + deerBoop * 0.24;
+        const nD = Math.hypot(sx / (0.098 * swell), (sy - ny) / (0.078 * swell));
         if (nD <= 1.0) {
-          if (Math.hypot(sx + 0.032, sy - (ny - 0.024)) <= 0.028) hitGlint = true;
+          if (Math.hypot(sx + 0.032, sy - (ny - 0.024)) <= 0.028 * swell) hitGlint = true;
           else hitNose = true;
+        } else if (deerBoop > 0.08 && nD <= 1.62) {
+          hitNoseHalo = true;
         } else if (nD <= 1.48) {
           inDarkMargin = true;
         }
@@ -506,7 +939,8 @@
 
       const chY = (emo === 'excited') ? 0.18 : 0.15;
       const chX = 0.50;
-      const chNorm = Math.hypot((Math.abs(sx) - chX) / 0.10, (sy - chY) / 0.054);
+      const cheekExpand = 1 + catPet * 0.32 + deerBoop * 0.16;
+      const chNorm = Math.hypot((Math.abs(sx) - chX) / (0.10 * cheekExpand), (sy - chY) / (0.054 * cheekExpand));
       if (chNorm <= 1.0 && !hitEye && !hitMouth && emo !== 'crying' && emo !== 'error') hitCheek = true;
 
       if (isCat && Math.abs(sx) >= 0.58 && Math.abs(sx) <= 0.84) {
@@ -518,6 +952,11 @@
 
       if (hitGlint) return { rC: 255, gC: 255, bC: 245, bright: 1.32, sz: 1.65, popZ: 0.034 };
       if (hitEye) {
+        if (happyInteractEyes) {
+          return catPet > 0.22
+            ? { rC: 255, gC: 214, bC: 158, bright: 1.22, sz: 1.50, popZ: 0.028 }
+            : { rC: 255, gC: 222, bC: 138, bright: 1.22, sz: 1.50, popZ: 0.028 };
+        }
         if (emo === 'love') return { rC: 255, gC: 96, bC: 148, bright: 1.18, sz: 1.48, popZ: 0.028 };
         if (emo === 'laughing') return { rC: 255, gC: 215, bC: 112, bright: 1.18, sz: 1.50, popZ: 0.028 };
         if (emo === 'excited') return { rC: 255, gC: 232, bC: 146, bright: 1.20, sz: 1.48, popZ: 0.028 };
@@ -528,10 +967,37 @@
       }
       if (hitNose) {
         if (isDeer) {
-          const pulseN = 1.0 + Math.sin(time * 3.2) * 0.14;
-          return { rC: 255, gC: 72, bC: 88, bright: 1.18 * pulseN, sz: 1.50, popZ: 0.038 };
+          const idleBreath = reduceMotion
+            ? 1.0
+            : (1.0 + Math.sin(time * 2.3) * 0.14 + Math.sin(time * 0.9) * 0.08);
+          const boopPulse = deerBoop > 0.05 ? (0.5 + 0.5 * Math.sin(time * 16.0)) * deerBoop : 0;
+          return {
+            rC: 255,
+            gC: Math.round(68 + boopPulse * 56),
+            bC: Math.round(86 + boopPulse * 38),
+            bright: 1.18 * idleBreath + deerBoop * 0.36 + boopPulse * 0.20,
+            sz: 1.50 + deerBoop * 0.38,
+            popZ: 0.038 + deerBoop * 0.024
+          };
         }
-        return { rC: 255, gC: 142, bC: 180, bright: 1.08, sz: 1.40, popZ: 0.028 };
+        return {
+          rC: 255,
+          gC: Math.round(142 + catPet * 24),
+          bC: 180,
+          bright: 1.08 + catPet * 0.18,
+          sz: 1.40 + catPet * 0.12,
+          popZ: 0.028
+        };
+      }
+      if (hitNoseHalo) {
+        return {
+          rC: 255,
+          gC: 92,
+          bC: 112,
+          bright: 0.28 + deerBoop * 0.68,
+          sz: 1.18 + deerBoop * 0.24,
+          popZ: 0.016 * deerBoop
+        };
       }
       if (hitMouth) {
         if (emo === 'love') return { rC: 255, gC: 128, bC: 170, bright: 1.12, sz: 1.42, popZ: 0.024 };
@@ -541,15 +1007,23 @@
         if (emo === 'error') return { rC: 255, gC: 150, bC: 172, bright: 1.08, sz: 1.40, popZ: 0.022 };
         if (emo === 'surprised') return { rC: 238, gC: 248, bC: 255, bright: 1.12, sz: 1.40, popZ: 0.022 };
         if (emo === 'sleepy') return { rC: 165, gC: 188, bC: 232, bright: 0.90, sz: 1.34, popZ: 0.018 };
-        if (isDeer) return { rC: 255, gC: 196, bC: 148, bright: 1.04, sz: 1.38, popZ: 0.022 };
-        return { rC: 255, gC: 168, bC: 198, bright: 1.06, sz: 1.40, popZ: 0.022 };
+        if (isDeer) return { rC: 255, gC: 196, bC: 148, bright: 1.04 + deerBoop * 0.14, sz: 1.38, popZ: 0.022 };
+        return { rC: 255, gC: 168, bC: 198, bright: 1.06 + catPet * 0.16, sz: 1.40, popZ: 0.022 };
       }
       if (hitCheek) {
         const strong = (emo === 'excited' || emo === 'laughing' || emo === 'love');
-        return { rC: 255, gC: 128, bC: 168, bright: strong ? 0.82 : 0.52, sz: strong ? 1.28 : 1.16, popZ: 0.014 };
+        const interactBoost = catPet * 0.62 + deerBoop * 0.44;
+        return {
+          rC: 255,
+          gC: Math.round(128 - catPet * 24),
+          bC: Math.round(168 - catPet * 8),
+          bright: Math.min(1.24, (strong ? 0.82 : 0.52) + interactBoost),
+          sz: (strong ? 1.28 : 1.16) + catPet * 0.28 + deerBoop * 0.16,
+          popZ: 0.014 + catPet * 0.010
+        };
       }
       if (hitWhisker) {
-        return { rC: 165, gC: 205, bC: 250, bright: 0.62, sz: 1.18, popZ: 0.014 };
+        return { rC: 165, gC: 205, bC: 250, bright: 0.62 + catPet * 0.22, sz: 1.18, popZ: 0.014 };
       }
       if (inDarkMargin) {
         return { rC: 18, gC: 28, bC: 50, bright: 0.032, sz: 0.78, popZ: -0.008 };
@@ -559,6 +1033,45 @@
 
     /* ── Spaced-Dot Emotion FX (160 dots peeled from hidden back pole) ── */
     function evalBackFxDot(fxRank, emo, time, bounce) {
+      // Interactive Cat pet floating sparkle burst (conserved back-pole FX dots)
+      if (charStyle === 'cat' && petAmt > 0.05 && emo !== 'error' && emo !== 'crying') {
+        if (fxRank < 40) {
+          const sp = (fxRank / 40 + time * 0.62) % 1;
+          const ang = -Math.PI * 0.5 + (((fxRank * 1.618) % 1) - 0.5) * 1.85;
+          const dist = 0.50 + sp * 0.30;
+          const isRose = fxRank % 3 === 0;
+          return {
+            x: Math.cos(ang) * dist + Math.sin(time * 6 + fxRank) * 0.025,
+            y: Math.sin(ang) * dist - 0.14 - sp * 0.16,
+            z: 0.22,
+            rC: 255,
+            gC: isRose ? 132 : 218,
+            bC: isRose ? 186 : 138,
+            bright: Math.sin(sp * Math.PI) * 1.18 * petAmt,
+            sz: 1.36 + petAmt * 0.36
+          };
+        }
+      }
+      // Interactive Reindeer ruby-nose boop radial sparkle burst (conserved back-pole FX dots)
+      if (charStyle === 'reindeer' && boopAmt > 0.05 && emo !== 'error' && emo !== 'crying') {
+        if (fxRank < 48) {
+          const sp = (fxRank / 48 + boopPhase * 0.95) % 1;
+          const ang = (fxRank / 48) * Math.PI * 2 + Math.sin(fxRank * 1.7) * 0.18;
+          const dist = 0.22 + sp * 0.66;
+          const isRuby = fxRank % 2 === 0;
+          return {
+            x: Math.cos(ang) * dist,
+            y: 0.06 + Math.sin(ang) * dist * 0.88 - sp * 0.10,
+            z: 0.34 + Math.cos(ang * 2) * 0.06,
+            rC: 255,
+            gC: isRuby ? 76 : 224,
+            bC: isRuby ? 104 : 142,
+            bright: Math.sin(sp * Math.PI) * 1.24 * boopAmt,
+            sz: 1.42 + boopAmt * 0.38
+          };
+        }
+      }
+
       if (emo === 'crying') {
         if (fxRank >= 44) return null;
         const isR = fxRank % 2 === 0;
@@ -720,7 +1233,7 @@
       const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
       lastFrameMs = nowMs;
 
-      const canAutoCycle = !isThinkingState && !isTypingLocked && !isChatting;
+      const canAutoCycle = !isThinkingState && !isTypingLocked && !isChatting && activeCameo === null && petAmt <= 0.02 && boopAmt <= 0.02;
       if (canAutoCycle && !reduceMotion) {
         cycleElapsed += dtSec;
         const limit = autoShowsChar ? CHAR_CYCLE_SEC : WAVE_CYCLE_SEC;
@@ -731,14 +1244,53 @@
         }
       }
 
+      // Tick pet / boop reaction decay (#13)
+      if (petAmt > 0) {
+        petAmt = reduceMotion ? 0 : Math.max(0, petAmt - dtSec / PET_DECAY_SEC);
+        const nowPetting = petAmt > 0.08;
+        if (nowPetting !== lastPettingState) {
+          lastPettingState = nowPetting;
+          onStateChange(getSnapshot());
+        }
+      }
+      if (boopAmt > 0) {
+        boopAmt = reduceMotion ? 0 : Math.max(0, boopAmt - dtSec / BOOP_DECAY_SEC);
+        boopPhase += dtSec * 1.35;
+        const nowBooping = boopAmt > 0.08;
+        if (nowBooping !== lastBoopingState) {
+          lastBoopingState = nowBooping;
+          onStateChange(getSnapshot());
+        }
+      }
+
+      // Tick topic cameo lifecycle (#14)
+      if (activeCameo !== null) {
+        if (reduceMotion || isThinkingState || isTypingLocked || activeEmo === 'error') {
+          activeCameo = null;
+          cameoElapsed = 0;
+          onStateChange(getSnapshot());
+        } else {
+          cameoElapsed += dtSec;
+          if (cameoElapsed >= CAMEO_HOLD_SEC) {
+            activeCameo = null;
+            cameoElapsed = 0;
+            onStateChange(getSnapshot());
+          }
+        }
+      }
+
       const thinkingNow = isThinkingState;
       const showingChar = shouldShowCharacter();
 
       const targetThink = thinkingNow ? 1 : 0;
       const targetChar = showingChar ? 1 : 0;
+      const targetCameo = (activeCameo !== null && !thinkingNow && !reduceMotion) ? 1 : 0;
 
       thinkBlend += (targetThink - thinkBlend) * 0.28;
       charBlend += (targetChar - charBlend) * 0.28;
+      cameoBlend += (targetCameo - cameoBlend) * (targetCameo > 0 ? 0.18 : 0.22);
+      if (cameoBlend < 0.001 && targetCameo === 0) cameoBlend = 0;
+
       smoothMX += (mouseX - smoothMX) * 0.06;
       smoothMY += (mouseY - smoothMY) * 0.06;
       keyBounce *= 0.88;
@@ -749,11 +1301,139 @@
       const dt = reduceMotion ? 0 : 0.012;
       t += dt;
 
-      const blinkPeriod = (activeEmo === 'excited') ? 3.2 : 4.6;
-      const blinkCycle = t % blinkPeriod;
-      const blinkAmt = (blinkCycle > blinkPeriod - 0.17)
-        ? Math.sin(((blinkCycle - (blinkPeriod - 0.17)) / 0.17) * Math.PI)
-        : 0;
+      // Lifelike idle micro-behaviors during CharacterIdle (#25)
+      const isIdleMicroActive = (
+        !reduceMotion &&
+        showingChar &&
+        charBlend > 0.85 &&
+        !thinkingNow &&
+        !isTypingLocked &&
+        cameoBlend < 0.05 &&
+        petAmt < 0.05 &&
+        boopAmt < 0.05 &&
+        activeEmo === 'idle'
+      );
+
+      let blinkAmt = 0;
+      if (!reduceMotion && showingChar && activeEmo === 'idle' && petAmt < 0.15 && boopAmt < 0.15 && cameoBlend < 0.1) {
+        if (blinkProgress >= 0) {
+          blinkProgress += dtSec / 0.16;
+          if (blinkProgress >= 1) {
+            blinkProgress = -1;
+            if (blinkDoublePending) {
+              blinkDoublePending = false;
+              blinkTimer = 0.14;
+            } else {
+              blinkTimer = 2.6 + Math.random() * 3.2;
+            }
+          } else {
+            blinkAmt = Math.sin(blinkProgress * Math.PI);
+          }
+        } else {
+          blinkTimer -= dtSec;
+          if (blinkTimer <= 0) {
+            blinkProgress = 0;
+            blinkDoublePending = Math.random() < 0.18;
+          }
+        }
+      } else {
+        blinkProgress = -1;
+        blinkDoublePending = false;
+        blinkAmt = 0;
+      }
+
+      if (isIdleMicroActive) {
+        if (charStyle === 'cat') {
+          // Subtle Cat ear twitches
+          if (earTwitchProgress >= 0) {
+            earTwitchProgress += dtSec / 0.28;
+            if (earTwitchProgress >= 1) {
+              earTwitchProgress = -1;
+              earTwitchAmt = 0;
+              earTwitchTimer = 4.0 + Math.random() * 4.5;
+            } else {
+              earTwitchAmt = Math.sin(earTwitchProgress * Math.PI * 2) * Math.exp(-earTwitchProgress * 2.2);
+            }
+          } else {
+            earTwitchAmt *= 0.72;
+            earTwitchTimer -= dtSec;
+            if (earTwitchTimer <= 0) {
+              earTwitchProgress = 0;
+              earTwitchSide = Math.random() < 0.5 ? -1 : 1;
+            }
+          }
+
+          // Brief curious Cat glances toward pointer or soft inquisitive offset
+          if (glanceElapsed >= 0) {
+            glanceElapsed += dtSec;
+            if (glanceElapsed >= glanceDuration) {
+              glanceElapsed = -1;
+              glanceTimer = 5.0 + Math.random() * 5.0;
+            } else {
+              const env = Math.sin((glanceElapsed / glanceDuration) * Math.PI);
+              glanceYaw += (glanceTargetYaw * env - glanceYaw) * 0.14;
+              glancePitch += (glanceTargetPitch * env - glancePitch) * 0.14;
+              glanceRoll += (glanceTargetRoll * env - glanceRoll) * 0.14;
+            }
+          } else {
+            glanceYaw *= 0.86;
+            glancePitch *= 0.86;
+            glanceRoll *= 0.86;
+            glanceTimer -= dtSec;
+            if (glanceTimer <= 0) {
+              glanceElapsed = 0;
+              glanceDuration = 1.2 + Math.random() * 0.6;
+              const hasPointer = Math.hypot(smoothMX, smoothMY) > 0.08;
+              glanceTargetYaw = hasPointer ? (smoothMX * 0.22) : ((Math.random() < 0.5 ? -1 : 1) * (0.14 + Math.random() * 0.12));
+              glanceTargetPitch = hasPointer ? (-smoothMY * 0.12) : ((Math.random() - 0.5) * 0.10);
+              glanceTargetRoll = (glanceTargetYaw >= 0 ? 1 : -1) * 0.075;
+            }
+          }
+          antlerTiltRoll *= 0.72;
+          antlerNodPitch *= 0.72;
+        } else {
+          // Gentle Reindeer antler tilt & nod
+          if (antlerTiltElapsed >= 0) {
+            antlerTiltElapsed += dtSec;
+            if (antlerTiltElapsed >= antlerTiltDuration) {
+              antlerTiltElapsed = -1;
+              antlerTiltTimer = 4.5 + Math.random() * 4.5;
+            } else {
+              const uTilt = antlerTiltElapsed / antlerTiltDuration;
+              const env = Math.sin(uTilt * Math.PI);
+              const tgtARoll = antlerTiltDir * 0.095 * env;
+              const tgtANod = Math.sin(uTilt * Math.PI * 2) * 0.055 * env;
+              antlerTiltRoll += (tgtARoll - antlerTiltRoll) * 0.14;
+              antlerNodPitch += (tgtANod - antlerNodPitch) * 0.14;
+            }
+          } else {
+            antlerTiltRoll *= 0.86;
+            antlerNodPitch *= 0.86;
+            antlerTiltTimer -= dtSec;
+            if (antlerTiltTimer <= 0) {
+              antlerTiltElapsed = 0;
+              antlerTiltDuration = 1.3 + Math.random() * 0.55;
+              antlerTiltDir = Math.random() < 0.5 ? -1 : 1;
+            }
+          }
+          earTwitchAmt *= 0.72;
+          glanceYaw *= 0.72;
+          glancePitch *= 0.72;
+          glanceRoll *= 0.72;
+        }
+      } else {
+        // Yield immediately & seamlessly whenever leaving CharacterIdle
+        earTwitchProgress = -1;
+        glanceElapsed = -1;
+        antlerTiltElapsed = -1;
+        const yieldDamp = (thinkingNow || cameoBlend > 0.05) ? 0 : 0.70;
+        earTwitchAmt *= yieldDamp;
+        glanceYaw *= yieldDamp;
+        glancePitch *= yieldDamp;
+        glanceRoll *= yieldDamp;
+        antlerTiltRoll *= yieldDamp;
+        antlerNodPitch *= yieldDamp;
+      }
 
       const objScale = Math.min(W, H) * 0.48;
       const cx = W * 0.5, cy = H * 0.5;
@@ -763,6 +1443,8 @@
       let charScale = 0.42 * styleScaleMul;
       let charCenterY = (charStyle === 'reindeer') ? -0.10 : -0.17;
       let chatBandCenterPx = cy;
+      let cameoScale = 0.46;
+      let cameoCenterY = -0.14;
 
       if (isChatting && objScale > 0) {
         const bandTop = Math.max(16, chatWindowTop - 8);
@@ -793,6 +1475,11 @@
         if (worstBottomPx > bandBottom) {
           charCenterY += (bandBottom - worstBottomPx) / (objScale * projChin);
         }
+
+        // Fit 3D cameo strictly inside the same .dot-window band so it never overlaps .messages
+        const fitCameo = (bandH * 0.82) / (2.06 * objScale * proj0);
+        cameoScale = Math.max(0.18, Math.min(0.40, fitCameo));
+        cameoCenterY = (chatBandCenterPx - cy) / (objScale * proj0);
       }
 
       // Compensate for the camera viewing the sphere from below when charCenterY < 0.
@@ -801,9 +1488,9 @@
       const isMobileLayout = !fineHoverQuery.matches || W <= 680;
       const restDownBias = isMobileLayout ? -0.10 : 0;
 
-      let tgtYaw = smoothMX * 0.34;
-      let tgtPitch = perspectivePitch + restDownBias - smoothMY * 0.24;
-      let tgtRoll = Math.sin(t * 1.0) * 0.03;
+      let tgtYaw = smoothMX * 0.34 + glanceYaw;
+      let tgtPitch = perspectivePitch + restDownBias - smoothMY * 0.24 + glancePitch + antlerNodPitch;
+      let tgtRoll = Math.sin(t * 1.0) * 0.03 + glanceRoll + antlerTiltRoll;
 
       if (isTypingLocked && (activeEmo === 'excited' || activeEmo === 'sleepy')) {
         tgtPitch = perspectivePitch + ((activeEmo === 'excited') ? (-0.28 - keyBounce * 0.06) : -0.22);
@@ -825,6 +1512,16 @@
         tgtRoll = Math.sin(t * 2.2) * 0.095;
       } else if (activeEmo === 'sleepy') {
         tgtPitch = perspectivePitch - 0.18 + Math.sin(t * 0.9) * 0.05;
+      }
+
+      // Interactive pet/boop pose warmth
+      if (petAmt > 0.02 && charStyle === 'cat') {
+        tgtRoll += petDir * 0.12 * petAmt + Math.sin(t * 12.0) * 0.025 * petAmt;
+        tgtPitch += 0.05 * petAmt;
+      }
+      if (boopAmt > 0.02 && charStyle === 'reindeer') {
+        tgtPitch += Math.sin(boopPhase * Math.PI * 2) * 0.11 * boopAmt;
+        tgtRoll += Math.sin(boopPhase * Math.PI * 3) * 0.09 * boopAmt;
       }
 
       tgtPitch = Math.max(-0.92, Math.min(0.32, tgtPitch));
@@ -864,15 +1561,85 @@
         sxMul = 1.05; syMul = 0.94;
       }
 
+      // Cat purr vibration + cozy squash; Reindeer joyful boop bounce
+      const purrJitterX = (charStyle === 'cat' && petAmt > 0.02 && !reduceMotion)
+        ? Math.sin(t * 44.0) * 0.007 * petAmt
+        : 0;
+      const purrJitterY = (charStyle === 'cat' && petAmt > 0.02 && !reduceMotion)
+        ? Math.cos(t * 40.0) * 0.005 * petAmt
+        : 0;
+      if (charStyle === 'cat' && petAmt > 0.02) {
+        sxMul += petAmt * 0.045;
+        syMul -= petAmt * 0.030;
+      }
+      if (charStyle === 'reindeer' && boopAmt > 0.02) {
+        const boopBounce = Math.abs(Math.sin(boopPhase * Math.PI * 2.2)) * boopAmt;
+        charBobY -= boopBounce * 0.052;
+        sxMul += boopBounce * 0.055;
+        syMul -= boopBounce * 0.035;
+      }
+
       if (isChatting) {
         charBobY *= 0.55;
+      }
+
+      // Update projected 2D character bounds for accurate pointer hit-testing (#13)
+      if (showingChar && objScale > 0) {
+        const centerWorldY = charCenterY + charBobY;
+        const centerProj = 2.05 / 2.45;
+        charBounds.valid = true;
+        charBounds.centerX = cx;
+        charBounds.centerY = cy + centerWorldY * objScale * centerProj;
+        charBounds.radiusPx = charScale * objScale * centerProj;
+
+        // Project Reindeer ruby nose (0, 0.095, 0.96) through head rotation
+        const nLocalY = 0.095, nLocalZ = 0.96;
+        const nrx0 = -nLocalY * hrS;
+        const nry0 = nLocalY * hrC;
+        const nry1 = nry0 * hpC - nLocalZ * hpS;
+        const nrz1 = nry0 * hpS + nLocalZ * hpC;
+        const nrx2 = nrx0 * hyC + nrz1 * hyS;
+        const nrz2 = -nrx0 * hyS + nrz1 * hyC;
+        const nDepth = Math.max(0.5, 2.45 - nrz2 * charScale);
+        const nProj = 2.05 / nDepth;
+        charBounds.noseX = cx + (nrx2 * charScale) * objScale * nProj;
+        charBounds.noseY = cy + (nry1 * charScale + centerWorldY) * objScale * nProj;
+        charBounds.noseRadiusPx = Math.max(24, charBounds.radiusPx * 0.24);
+      } else {
+        charBounds.valid = false;
+      }
+
+      // Precompute 3D cameo rotation matrix if active
+      let cmCosY = 1, cmSinY = 0, cmCosX = 1, cmSinX = 0, cmCosZ = 1, cmSinZ = 0;
+      let activeCameoPts = null;
+      if (cameoBlend > 0.003) {
+        activeCameoPts = cameoMaps[renderCameoKind] || cameoMaps.nodes;
+        let cYaw = 0, cPitch = 0.2, cRoll = 0;
+        if (renderCameoKind === 'nodes') {
+          cYaw = cameoElapsed * 1.15;
+          cPitch = 0.24 + Math.sin(cameoElapsed * 1.4) * 0.08;
+          cRoll = 0.08;
+        } else if (renderCameoKind === 'card') {
+          const flipPhase = Math.max(0, Math.min(1, (cameoElapsed - 0.85) / 0.95));
+          const smoothFlip = flipPhase * flipPhase * (3 - 2 * flipPhase);
+          cYaw = -0.24 + Math.sin(cameoElapsed * 1.4) * 0.14 + smoothFlip * Math.PI;
+          cPitch = 0.10 + Math.sin(cameoElapsed * 1.6) * 0.05;
+          cRoll = Math.sin(cameoElapsed * 1.2) * 0.04;
+        } else if (renderCameoKind === 'wave') {
+          cYaw = Math.sin(cameoElapsed * 1.35) * 0.42;
+          cPitch = 0.22;
+          cRoll = 0;
+        }
+        cmCosY = Math.cos(cYaw); cmSinY = Math.sin(cYaw);
+        cmCosX = Math.cos(cPitch); cmSinX = Math.sin(cPitch);
+        cmCosZ = Math.cos(cRoll); cmSinZ = Math.sin(cRoll);
       }
 
       ctx.fillStyle = '#030407';
       ctx.fillRect(0, 0, W, H);
 
-      const camRotY = smoothMX * 0.11 * (1 - charBlend * 0.78);
-      const camRotX = smoothMY * 0.07 * (1 - charBlend * 0.78);
+      const camRotY = smoothMX * 0.11 * (1 - Math.max(charBlend, cameoBlend) * 0.78);
+      const camRotX = smoothMY * 0.07 * (1 - Math.max(charBlend, cameoBlend) * 0.78);
       const cosY = Math.cos(camRotY), sinY = Math.sin(camRotY);
       const cosX = Math.cos(camRotX), sinX = Math.sin(camRotX);
 
@@ -939,7 +1706,7 @@
         let bCol = 224 + Math.cos(spec - 0.3) * 31;
         let sizeMul = 1.05 + waveCrest * 0.28;
 
-        let isUniformSpace = Math.max(charBlend, thinkBlend);
+        let isUniformSpace = Math.max(charBlend, thinkBlend, cameoBlend);
 
         // ── 2) UNIFIED 3D DOT-MATRIX ANIMAL CHARACTER (Cute Cat / Reindeer) ──
         if (charBlend > 0.003) {
@@ -947,15 +1714,19 @@
 
           const fx = (p.fxRank >= 0) ? evalBackFxDot(p.fxRank, activeEmo, t, keyBounce) : null;
           if (fx) {
-            chX = fx.x * (charScale / 0.42);
-            chY = fx.y * (charScale / 0.42) + charCenterY + charBobY;
+            chX = fx.x * (charScale / 0.42) + purrJitterX;
+            chY = fx.y * (charScale / 0.42) + charCenterY + charBobY + purrJitterY;
             chZ = fx.z * (charScale / 0.42);
             chR = fx.rC; chG = fx.gC; chB = fx.bC;
             chE = fx.bright; chSz = fx.sz;
           } else if (charStyle === 'reindeer' && p.antlerRank >= 0 && p.antlerRank < ANTLER_COUNT) {
             const ap = antlerPts[p.antlerRank];
-            const rx0 = ap.x * hrC - ap.y * hrS;
-            const ry0 = ap.x * hrS + ap.y * hrC;
+            const tipFactor = Math.max(0, (-ap.y - 0.80) / 0.65);
+            const aSway = (antlerTiltRoll * 0.22 + Math.sin(boopPhase * Math.PI * 3) * 0.06 * boopAmt) * tipFactor;
+            const ax0 = ap.x + aSway;
+            const ay0 = ap.y - Math.abs(aSway) * 0.18;
+            const rx0 = ax0 * hrC - ay0 * hrS;
+            const ry0 = ax0 * hrS + ay0 * hrC;
             const ry1 = ry0 * hpC - ap.z * hpS;
             const rz1 = ry0 * hpS + ap.z * hpC;
             const rx2 = rx0 * hyC + rz1 * hyS;
@@ -964,11 +1735,11 @@
             chX = rx2 * charScale;
             chY = ry1 * charScale + charCenterY + charBobY;
             chZ = rz2 * charScale;
-            const tipGlow = Math.max(0, (-ap.y - 0.80) / 0.65);
+            const tipGlow = tipFactor;
             chR = 232 + tipGlow * 23;
-            chG = 186 + tipGlow * 34;
+            chG = 186 + tipGlow * 34 + boopAmt * 18;
             chB = 128 + tipGlow * 38;
-            chE = 0.56 + tipGlow * 0.42;
+            chE = 0.56 + tipGlow * 0.42 + boopAmt * 0.16;
             chSz = 1.18 + tipGlow * 0.22;
           } else {
             const feat = evalFaceMatrix(p, activeEmo, t, blinkAmt, charStyle);
@@ -976,7 +1747,15 @@
 
             let bx0, by0, bz0;
             if (charStyle === 'reindeer') { bx0 = p.cxDeer; by0 = p.cyDeer; bz0 = p.czDeer; }
-            else { bx0 = p.cxCat; by0 = p.cyCat; bz0 = p.czCat; }
+            else {
+              bx0 = p.cxCat; by0 = p.cyCat; bz0 = p.czCat;
+              if (p.catEarSide !== 0 && p.catEarSide === earTwitchSide && Math.abs(earTwitchAmt) > 0.002) {
+                const flick = earTwitchAmt * p.catEarWeight;
+                bx0 += p.catEarSide * flick * 0.095;
+                by0 += Math.abs(flick) * 0.055;
+                bz0 += flick * 0.045;
+              }
+            }
 
             const breath = 1.0 + Math.sin(t * 2.0 + p.sy * 1.4) * 0.011;
             const lx0 = bx0 * (1 + pop) * sxMul * breath;
@@ -990,8 +1769,8 @@
             const rx2 = rx0 * hyC + rz1 * hyS;
             const rz2 = -rx0 * hyS + rz1 * hyC;
 
-            chX = rx2 * charScale;
-            chY = ry1 * charScale + charCenterY + charBobY;
+            chX = rx2 * charScale + purrJitterX;
+            chY = ry1 * charScale + charCenterY + charBobY + purrJitterY;
             chZ = rz2 * charScale;
 
             if (feat) {
@@ -1023,6 +1802,108 @@
           bCol = bCol * (1 - charBlend) + chB * charBlend;
           energy = energy * (1 - charBlend) + chE * charBlend;
           sizeMul = sizeMul * (1 - charBlend) + chSz * charBlend;
+        }
+
+        // ── 2.5) TOPIC-AWARE 3D DOT CAMEO MORPHS ('nodes' | 'card' | 'wave') ──
+        if (cameoBlend > 0.003 && activeCameoPts) {
+          const cp = activeCameoPts[i];
+          const cx0 = cp.x * cmCosZ - cp.y * cmSinZ;
+          const cy0 = cp.x * cmSinZ + cp.y * cmCosZ;
+          const cy1 = cy0 * cmCosX - cp.z * cmSinX;
+          const cz1 = cy0 * cmSinX + cp.z * cmCosX;
+          const cx2 = cx0 * cmCosY + cz1 * cmSinY;
+          const cz2 = -cx0 * cmSinY + cz1 * cmCosY;
+
+          const cmX = cx2 * cameoScale;
+          const cmY = cy1 * cameoScale + cameoCenterY + Math.sin(cameoElapsed * 2.4) * 0.014;
+          const cmZ = cz2 * cameoScale;
+          const depthShade = 0.52 + Math.max(0, Math.min(1, (cz2 + 1.0) * 0.5)) * 0.62;
+
+          let cmR = 110, cmG = 195, cmB = 255, cmE = 0.72, cmSz = 1.16;
+          if (renderCameoKind === 'nodes') {
+            if (cp.kind === 0) {
+              // Central coordinator hub
+              const hubPulse = 0.85 + 0.25 * Math.sin(cameoElapsed * 5.2);
+              cmR = 255; cmG = 224; cmB = 148;
+              cmE = 1.18 * hubPulse * depthShade;
+              cmSz = 1.38;
+            } else if (cp.kind === 1) {
+              // Distributed service nodes
+              cmR = 104; cmG = 204; cmB = 255;
+              cmE = 0.96 * depthShade;
+              cmSz = 1.26;
+            } else if (cp.kind === 2) {
+              // RPC edge links with traveling mint data packets
+              const pkt = Math.pow(0.5 + 0.5 * Math.sin((cp.phase - cameoElapsed * 1.8) * Math.PI * 2), 6);
+              cmR = 76 + pkt * 42;
+              cmG = 172 + pkt * 76;
+              cmB = 236 - pkt * 24;
+              cmE = (0.34 + pkt * 0.88) * depthShade;
+              cmSz = 0.95 + pkt * 0.52;
+            } else {
+              // Subtle outer mesh halo ring
+              cmR = 86; cmG = 152; cmB = 238;
+              cmE = 0.28 * depthShade;
+              cmSz = 0.92;
+            }
+          } else if (renderCameoKind === 'card') {
+            const frontFacing = cmCosY >= 0;
+            if (cp.kind === 0) {
+              // Luminous flashcard border rim
+              cmR = 248; cmG = 226; cmB = 178;
+              cmE = 1.08 * depthShade;
+              cmSz = 1.32;
+            } else if (cp.kind === 1) {
+              // Front Kanji stroke ('本')
+              cmR = 255; cmG = 208; cmB = 112;
+              cmE = (frontFacing ? 1.28 : 0.12) * depthShade;
+              cmSz = frontFacing ? 1.48 : 0.85;
+            } else if (cp.kind === 3) {
+              // Back study reading lines
+              cmR = 98; cmG = 238; cmB = 202;
+              cmE = (frontFacing ? 0.12 : 1.18) * depthShade;
+              cmSz = frontFacing ? 0.85 : 1.38;
+            } else {
+              // Soft card body dots
+              cmR = 92; cmG = 136; cmB = 212;
+              cmE = 0.24 * depthShade;
+              cmSz = 0.88;
+            }
+          } else {
+            // 'wave' — Meridian 3D market trend-wave & candlesticks
+            const sweep = Math.exp(-Math.pow(((cp.phase - ((cameoElapsed * 0.65) % 1.25)) * 4.5), 2));
+            if (cp.kind === 1) {
+              // Candlesticks (bullish mint-emerald vs pullback coral-rose)
+              if (cp.bull) {
+                cmR = 86 + sweep * 80; cmG = 236 + sweep * 19; cmB = 182 + sweep * 36;
+              } else {
+                cmR = 255; cmG = 108 + sweep * 48; cmB = 144 + sweep * 36;
+              }
+              cmE = (1.02 + sweep * 0.30) * depthShade;
+              cmSz = 1.34 + sweep * 0.20;
+            } else if (cp.kind === 0) {
+              // Flowing market trend ribbon
+              cmR = 84 + sweep * 96;
+              cmG = 188 + sweep * 62;
+              cmB = 246 - sweep * 14;
+              cmE = (0.52 + sweep * 0.62) * depthShade;
+              cmSz = 1.04 + sweep * 0.32;
+            } else {
+              // Baseline grid plane
+              cmR = 68; cmG = 124; cmB = 210;
+              cmE = 0.22 * depthShade;
+              cmSz = 0.86;
+            }
+          }
+
+          targetX = targetX * (1 - cameoBlend) + cmX * cameoBlend;
+          targetY = targetY * (1 - cameoBlend) + cmY * cameoBlend;
+          targetZ = targetZ * (1 - cameoBlend) + cmZ * cameoBlend;
+          rCol = rCol * (1 - cameoBlend) + cmR * cameoBlend;
+          gCol = gCol * (1 - cameoBlend) + cmG * cameoBlend;
+          bCol = bCol * (1 - cameoBlend) + cmB * cameoBlend;
+          energy = energy * (1 - cameoBlend) + cmE * cameoBlend;
+          sizeMul = sizeMul * (1 - cameoBlend) + cmSz * cameoBlend;
         }
 
         // ── 3) SLOW, SERENE THINKING ANIMATIONS ──
@@ -1243,6 +2124,9 @@
         isTyping: isTypingLocked,
         isChatting,
         errorActive: activeEmo === 'error',
+        cameo: activeCameo,
+        petting: petAmt > 0.08,
+        booping: boopAmt > 0.08,
         dotCount: TOTAL
       };
     }
@@ -1258,10 +2142,34 @@
       reduceMotion,
       getCharacter: () => charStyle,
       getSnapshot,
+      getCharBounds: () => ({ ...charBounds }),
+      triggerPet: () => triggerPetReaction(1),
+      triggerBoop: () => triggerBoopReaction(),
+      triggerCameo: (kind) => {
+        if (reduceMotion || isThinkingState || isTypingLocked || activeEmo === 'error') {
+          return false;
+        }
+        const normalized = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
+        if (!VALID_CAMEOS.has(normalized)) return false;
+        clearCompanionInteractions(false);
+        activeCameo = normalized;
+        renderCameoKind = normalized;
+        cameoElapsed = 0;
+        autoShowsChar = true;
+        cycleElapsed = 0;
+        onStateChange(getSnapshot());
+        measureDotWindow();
+        return true;
+      },
+      cancelCameo: () => {
+        cancelCameo(true);
+      },
       setTyping: ({ typing, progress, emotion, bounce }) => {
         clearErrorRecovery();
         isTypingLocked = Boolean(typing);
         if (isTypingLocked) {
+          cancelCameo(false);
+          clearCompanionInteractions(false);
           isThinkingState = false;
           autoShowsChar = true;
           cycleElapsed = 0;
@@ -1278,6 +2186,8 @@
       },
       startThinking: () => {
         clearErrorRecovery();
+        cancelCameo(false);
+        clearCompanionInteractions(false);
         isChatting = true;
         isTypingLocked = false;
         thinkRotationCursor = (thinkRotationCursor + 1) % THINK_ROTATION.length;
@@ -1299,6 +2209,8 @@
       },
       triggerError: () => {
         clearErrorRecovery();
+        cancelCameo(false);
+        clearCompanionInteractions(false);
         isThinkingState = false;
         isTypingLocked = false;
         autoShowsChar = true;
@@ -1337,14 +2249,18 @@
         clearErrorRecovery();
         isTypingLocked = false;
         activeEmo = nextEmo;
-        if (nextEmo === 'error' && !reduceMotion) {
-          errorGlitchAmt = 1.0;
+        if (nextEmo === 'error') {
+          cancelCameo(false);
+          clearCompanionInteractions(false);
+          if (!reduceMotion) errorGlitchAmt = 1.0;
         }
         onStateChange(getSnapshot());
         if (reduceMotion) requestAnimationFrame(render);
       },
       resetToIdle: () => {
         clearErrorRecovery();
+        cancelCameo(false);
+        clearCompanionInteractions(false);
         isChatting = false;
         isTypingLocked = false;
         isThinkingState = false;
