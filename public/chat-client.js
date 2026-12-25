@@ -8,6 +8,135 @@
 (function () {
   'use strict';
 
+  const MAX_USER_MESSAGE_CHARS = 500;
+  const DEFAULT_CHAT_TIMEOUT_MS = 28000;
+  const OWNER_EMAIL = 'locphan2207@gmail.com';
+  const VALID_CHARACTERS = new Set(['cat', 'reindeer']);
+
+  function sanitizePrompt(raw) {
+    if (typeof raw !== 'string') return '';
+    // Strip ASCII control characters, normalize whitespace/newlines to single spaces, and enforce length cap.
+    const cleaned = raw
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim();
+    if (!cleaned) return '';
+    return cleaned.slice(0, MAX_USER_MESSAGE_CHARS).trim();
+  }
+
+  function parseCharacterParam(raw) {
+    if (typeof raw !== 'string') return null;
+    const normalized = raw.trim().toLowerCase();
+    return VALID_CHARACTERS.has(normalized) ? normalized : null;
+  }
+
+  function parseUrlParams(search) {
+    if (typeof search !== 'string' || !search) {
+      return { char: null, q: null };
+    }
+    try {
+      const params = new URLSearchParams(search);
+      const char = parseCharacterParam(params.get('char'));
+      const rawQ = params.get('q');
+      const sanitizedQ = rawQ ? sanitizePrompt(rawQ) : '';
+      return {
+        char,
+        q: sanitizedQ || null
+      };
+    } catch {
+      return { char: null, q: null };
+    }
+  }
+
+  function buildNewChatUrl(currentHref) {
+    try {
+      const url = new URL(currentHref);
+      url.searchParams.delete('q');
+      const validChar = parseCharacterParam(url.searchParams.get('char'));
+      if (validChar) {
+        url.searchParams.set('char', validChar);
+      } else {
+        url.searchParams.delete('char');
+      }
+      const query = url.searchParams.toString();
+      return url.pathname + (query ? `?${query}` : '') + url.hash;
+    } catch {
+      return '/';
+    }
+  }
+
+  function linkifyOwnerEmail(text) {
+    if (typeof text !== 'string' || !text) return '';
+    const mdLink = `[${OWNER_EMAIL}](mailto:${OWNER_EMAIL})`;
+    if (text.includes(`mailto:${OWNER_EMAIL}`)) return text;
+    return text.replaceAll(OWNER_EMAIL, mdLink);
+  }
+
+  function classifyChatError({ status, serverError, isTimeout, isOffline }) {
+    const cleanServerError = typeof serverError === 'string' ? serverError.trim() : '';
+
+    if (isTimeout) {
+      return {
+        kind: 'timeout',
+        kicker: 'Request timed out',
+        message: 'That took longer than expected — no reply arrived in time. Try again in a moment.'
+      };
+    }
+
+    if (isOffline || status == null) {
+      return {
+        kind: 'network',
+        kicker: 'Connection dropped',
+        message: 'The connection dropped before a reply could arrive. Check your network and retry.'
+      };
+    }
+
+    if (status === 503) {
+      const base =
+        cleanServerError ||
+        `Today’s chat budget has been reached. You can still reach Loc directly at ${OWNER_EMAIL}.`;
+      const withEmail = base.includes(OWNER_EMAIL)
+        ? base
+        : `${base} You can still reach Loc at ${OWNER_EMAIL}.`;
+      return {
+        kind: 'circuit_breaker',
+        kicker: 'Daily limit reached',
+        message: linkifyOwnerEmail(withEmail)
+      };
+    }
+
+    if (status === 429) {
+      return {
+        kind: 'rate_limit',
+        kicker: 'Rate limited',
+        message: linkifyOwnerEmail(
+          cleanServerError || 'Too many messages right now — please wait a moment and try again.'
+        )
+      };
+    }
+
+    const fallback =
+      cleanServerError ||
+      `Unable to reach the assistant right now. You can retry or email Loc at ${OWNER_EMAIL}.`;
+    return {
+      kind: 'http',
+      kicker: 'Request hiccup',
+      message: linkifyOwnerEmail(fallback)
+    };
+  }
+
+  window.__portfolioClientHelpers = {
+    MAX_USER_MESSAGE_CHARS,
+    DEFAULT_CHAT_TIMEOUT_MS,
+    OWNER_EMAIL,
+    sanitizePrompt,
+    parseCharacterParam,
+    parseUrlParams,
+    buildNewChatUrl,
+    linkifyOwnerEmail,
+    classifyChatError
+  };
+
   const canvas = document.getElementById('dotCanvas');
   const dotWindowEl = document.querySelector('.dot-window');
   const badgeEl = document.getElementById('statusBadge');
@@ -111,6 +240,9 @@
       (snap.thinking ? ' is-thinking' : '') +
       (snap.isChatting ? ' is-chatting' : '');
     document.body.dataset.showingCharacter = String(Boolean(snap.showingCharacter));
+    if (snap.character) {
+      document.body.dataset.character = snap.character;
+    }
 
     if (!badgeEl) return;
     if (snap.thinking && snap.thinkMode === 'beacon') {
@@ -127,9 +259,12 @@
     }
   }
 
+  const initialParams = parseUrlParams(window.location ? window.location.search : '');
+
   const engine = window.createUnifiedDotEngine(canvas, {
     onStateChange: syncChrome,
-    dotWindowEl
+    dotWindowEl,
+    initialCharacter: initialParams.char
   });
   syncChrome(engine.getSnapshot());
 
@@ -673,10 +808,216 @@
     }
   });
 
+  let activeErrorActionsEl = null;
+
+  function clearStaleRetryActions() {
+    if (activeErrorActionsEl) {
+      activeErrorActionsEl.remove();
+      activeErrorActionsEl = null;
+    }
+  }
+
+  function createAiLabelEl() {
+    const label = document.createElement('span');
+    label.className = 'msg__label';
+    const dot = document.createElement('i');
+    label.appendChild(dot);
+    label.appendChild(document.createTextNode('Loc’s AI'));
+    return label;
+  }
+
+  function createThinkingRowEl() {
+    const thinkRow = document.createElement('div');
+    thinkRow.className = 'thinking-row';
+    const dots = document.createElement('span');
+    dots.className = 'thinking-dots';
+    for (let i = 0; i < 3; i++) {
+      dots.appendChild(document.createElement('span'));
+    }
+    const text = document.createElement('span');
+    text.textContent = 'Thinking…';
+    thinkRow.appendChild(dots);
+    thinkRow.appendChild(text);
+    return thinkRow;
+  }
+
+  function createRetryButton(onRetry) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'retry-btn';
+    btn.setAttribute('aria-label', 'Retry last message');
+    const icon = createSvgEl('svg', {
+      width: 14,
+      height: 14,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2.1,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true'
+    });
+    icon.appendChild(createSvgEl('path', { d: 'M3 12a9 9 0 1 0 3-6.7L3 8' }));
+    icon.appendChild(createSvgEl('path', { d: 'M3 3v5h5' }));
+    btn.appendChild(icon);
+    const span = document.createElement('span');
+    span.textContent = 'Retry';
+    btn.appendChild(span);
+    btn.addEventListener('click', onRetry);
+    return btn;
+  }
+
+  function triggerEngineError() {
+    if (typeof engine.triggerError === 'function') {
+      engine.triggerError();
+    } else {
+      engine.stopThinking('crying');
+    }
+  }
+
+  function renderErrorNotice(aMsg, promptText, errorInfo) {
+    const noticeEl = document.createElement('div');
+    noticeEl.className = 'msg__text msg__text--error';
+    noticeEl.setAttribute('role', 'alert');
+    noticeEl.dataset.errorKind = errorInfo.kind;
+
+    const kickerEl = document.createElement('div');
+    kickerEl.className = 'msg__error-kicker';
+    kickerEl.textContent = errorInfo.kicker;
+    noticeEl.appendChild(kickerEl);
+
+    const bodyEl = document.createElement('div');
+    bodyEl.className = 'msg__error-body';
+    renderSafeMarkdown(bodyEl, errorInfo.message);
+    noticeEl.appendChild(bodyEl);
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'msg__error-actions';
+    const retryBtn = createRetryButton(() => {
+      void retryPrompt(promptText, aMsg);
+    });
+    actionsEl.appendChild(retryBtn);
+    noticeEl.appendChild(actionsEl);
+    activeErrorActionsEl = actionsEl;
+
+    aMsg.appendChild(noticeEl);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    syncMessagesTopFade();
+    setBusy(false);
+  }
+
+  function getChatTimeoutMs() {
+    if (
+      typeof window.__PORTFOLIO_CHAT_TIMEOUT_MS === 'number' &&
+      Number.isFinite(window.__PORTFOLIO_CHAT_TIMEOUT_MS) &&
+      window.__PORTFOLIO_CHAT_TIMEOUT_MS > 0
+    ) {
+      return window.__PORTFOLIO_CHAT_TIMEOUT_MS;
+    }
+    return DEFAULT_CHAT_TIMEOUT_MS;
+  }
+
+  async function executeChatTurn(q, aMsg) {
+    aMsg.textContent = '';
+    const thinkRow = createThinkingRowEl();
+    aMsg.appendChild(createAiLabelEl());
+    aMsg.appendChild(thinkRow);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    syncMessagesTopFade();
+
+    history.push({ role: 'user', content: q });
+    engine.startThinking();
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let didTimeout = false;
+    const timeoutId = controller
+      ? setTimeout(() => {
+          didTimeout = true;
+          controller.abort();
+        }, getChatTimeoutMs())
+      : null;
+
+    try {
+      const fetchOpts = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          sessionToken,
+          character: engine.getCharacter(),
+          messages: history
+        })
+      };
+      if (controller) {
+        fetchOpts.signal = controller.signal;
+      }
+
+      const response = await fetch('/api/chat', fetchOpts);
+      const data = await response.json().catch(() => ({}));
+      thinkRow.remove();
+
+      if (!response.ok) {
+        history.pop();
+        triggerEngineError();
+        const errorInfo = classifyChatError({
+          status: response.status,
+          serverError: typeof data.error === 'string' ? data.error : '',
+          isTimeout: false,
+          isOffline: false
+        });
+        renderErrorNotice(aMsg, q, errorInfo);
+        return;
+      }
+
+      const textEl = document.createElement('div');
+      textEl.className = 'msg__text';
+      aMsg.appendChild(textEl);
+
+      if (typeof data.sessionToken === 'string') {
+        sessionToken = data.sessionToken;
+      }
+
+      const replyText = data.reply || '';
+      history.push({ role: 'assistant', content: replyText });
+
+      // Thinking stops immediately the instant the answer arrives!
+      engine.stopThinking(data.emotion || 'idle');
+      revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false);
+    } catch (err) {
+      thinkRow.remove();
+      history.pop();
+      triggerEngineError();
+      const isAbort = Boolean(didTimeout || (err && typeof err === 'object' && err.name === 'AbortError'));
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const errorInfo = classifyChatError({
+        status: null,
+        serverError: '',
+        isTimeout: isAbort,
+        isOffline
+      });
+      renderErrorNotice(aMsg, q, errorInfo);
+    } finally {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+    }
+  }
+
+  async function retryPrompt(promptText, aMsg) {
+    if (busy || !promptText || !aMsg) return;
+    clearStaleRetryActions();
+    setBusy(true);
+    clearTimeout(idleResumeTimer);
+    isTypingLocked = false;
+    sentimentLabel = '';
+    await executeChatTurn(promptText, aMsg);
+  }
+
   async function sendPrompt(raw) {
-    const q = raw.trim();
+    const q = sanitizePrompt(raw);
     if (!q || busy) return;
 
+    clearStaleRetryActions();
     setBusy(true);
     input.value = '';
     clearTimeout(idleResumeTimer);
@@ -693,78 +1034,9 @@
 
     const aMsg = document.createElement('div');
     aMsg.className = 'msg msg--ai';
-    const label = document.createElement('span');
-    label.className = 'msg__label';
-    label.innerHTML = '<i></i>Loc’s AI';
-    const thinkRow = document.createElement('div');
-    thinkRow.className = 'thinking-row';
-    thinkRow.innerHTML = '<span class="thinking-dots"><span></span><span></span><span></span></span><span>Thinking…</span>';
-    aMsg.appendChild(label);
-    aMsg.appendChild(thinkRow);
     messagesEl.appendChild(aMsg);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-    syncMessagesTopFade();
 
-    history.push({ role: 'user', content: q });
-    engine.startThinking();
-
-    try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId,
-          sessionToken,
-          character: engine.getCharacter(),
-          messages: history
-        })
-      });
-
-      const data = await response.json().catch(() => ({}));
-      thinkRow.remove();
-
-      const textEl = document.createElement('div');
-      textEl.className = 'msg__text';
-      aMsg.appendChild(textEl);
-
-      if (!response.ok) {
-        const errMsg =
-          typeof data.error === 'string'
-            ? data.error
-            : 'Unable to reach the assistant right now. Please email Loc at locphan2207@gmail.com.';
-        textEl.classList.add('msg__text--error');
-        engine.stopThinking('crying');
-        history.pop();
-        revealReply(aMsg, textEl, errMsg, [], null, true);
-        return;
-      }
-
-      if (typeof data.sessionToken === 'string') {
-        sessionToken = data.sessionToken;
-      }
-
-      const replyText = data.reply || '';
-      history.push({ role: 'assistant', content: replyText });
-
-      // Thinking stops immediately the instant the answer arrives!
-      engine.stopThinking(data.emotion || 'idle');
-      revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false);
-    } catch {
-      thinkRow.remove();
-      const textEl = document.createElement('div');
-      textEl.className = 'msg__text msg__text--error';
-      aMsg.appendChild(textEl);
-      engine.stopThinking('crying');
-      history.pop();
-      revealReply(
-        aMsg,
-        textEl,
-        'Connection hiccup — please try again in a moment or email Loc at [locphan2207@gmail.com](mailto:locphan2207@gmail.com).',
-        [],
-        null,
-        true
-      );
-    }
+    await executeChatTurn(q, aMsg);
   }
 
   form.addEventListener('submit', (e) => {
@@ -783,6 +1055,7 @@
       if (busy) return;
       clearTimeout(idleResumeTimer);
       clearChatSleepyTimer();
+      clearStaleRetryActions();
       sessionId = generateUuidV4();
       sessionToken = undefined;
       history = [];
@@ -792,6 +1065,14 @@
       messagesEl.scrollTop = 0;
       syncMessagesTopFade();
       engine.resetToIdle();
+      if (window.history && typeof window.history.replaceState === 'function' && window.location) {
+        const cleanedUrl = buildNewChatUrl(window.location.href);
+        window.history.replaceState(null, '', cleanedUrl);
+      }
     });
+  }
+
+  if (initialParams.q) {
+    void sendPrompt(initialParams.q);
   }
 })();

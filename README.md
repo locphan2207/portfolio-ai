@@ -4,8 +4,21 @@ AI-native interactive 3D dot-matrix portfolio for **Loc Phan**.
 
 ## Features
 
-- **6,600-dot 3D canvas** over `#030407` with 100% dot conservation across the ambient wave, two randomly selected dot-matrix companions (**Cute Cat** and **Reindeer**), and 5 rotating 3D thinking sculptures.
+- **6,600-dot 3D canvas** over `#030407` with 100% dot conservation across the ambient wave, two dot-matrix companions (**Cute Cat** and **Reindeer**), 5 rotating 3D thinking sculptures, and an expressive error/recovery animation with one-click retry.
 - **Google Cloud backend** running on Cloud Run with Vertex AI (`@google/genai` via Cloud Run IAM), server-side prompt guardrails (`prompts/system.md` + `prompts/profile.md`), Cloud Firestore session persistence for positive/negative visitor feedback, and a Google-Sign-In `/admin` inbox.
+
+## URL Parameters
+
+Share deep links to a specific companion or starter question using URL query parameters:
+
+| Param | Values | Behavior |
+| --- | --- | --- |
+| `char` | `cat` or `reindeer` (case-insensitive) | Selects the initial 6,600-dot companion. Invalid or omitted values fall back to random selection. |
+| `q` | Plain-text prompt (max 500 chars) | Sanitizes and auto-submits an initial question on load using the same plain-text rules and length cap as manual input. |
+
+Example: `https://loc-phan.cloud.run/?char=reindeer&q=Show+me+Loc%27s+side+projects.`
+
+Clicking **New chat** strips `?q=` via `history.replaceState` (while preserving a valid `?char=` preference) so refreshing the page does not re-submit the previous prompt.
 
 ## Local Development
 

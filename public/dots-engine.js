@@ -234,22 +234,42 @@
     let userDribble = { u: 0, v: 0, startT: -99 };
 
     /* ── Production State Machine ── */
-    // Randomly select Cute Cat or Reindeer on page load (DESIGN.md §2.3)
-    const charStyle = Math.random() < 0.5 ? 'cat' : 'reindeer';
+    // Select Cute Cat or Reindeer from validated URL preference or randomly on page load (DESIGN.md §2.3)
+    const requestedChar =
+      options && typeof options.initialCharacter === 'string'
+        ? options.initialCharacter.trim().toLowerCase()
+        : '';
+    const hasExplicitChar = requestedChar === 'cat' || requestedChar === 'reindeer';
+    const charStyle = hasExplicitChar
+      ? requestedChar
+      : (Math.random() < 0.5 ? 'cat' : 'reindeer');
     // Random starting offset in the 5-animation rotation (DESIGN.md §2.5)
     let thinkRotationCursor = Math.floor(Math.random() * THINK_ROTATION.length);
     let thinkMode = THINK_ROTATION[thinkRotationCursor];
-    let activeEmo = 'idle'; // 'idle' | 'excited' | 'sleepy' | 'love' | 'laughing' | 'crying' | 'surprised'
+    let activeEmo = 'idle'; // 'idle' | 'excited' | 'sleepy' | 'love' | 'laughing' | 'crying' | 'surprised' | 'error'
     let isThinkingState = false;
     let isChatting = false;
     let isTypingLocked = false;
     let typingProgress = 0;
     let keyBounce = 0;
 
+    const ERROR_GLITCH_SEC = 0.65;
+    const ERROR_RECOVERY_MS = 3800;
+    let errorGlitchAmt = 0;
+    let errorRecoveryTimer = null;
+
+    function clearErrorRecovery() {
+      if (errorRecoveryTimer) {
+        clearTimeout(errorRecoveryTimer);
+        errorRecoveryTimer = null;
+      }
+      errorGlitchAmt = 0;
+    }
+
     const CHAR_CYCLE_SEC = 7.5;
     const WAVE_CYCLE_SEC = 6.0;
     let cycleElapsed = 0;
-    let autoShowsChar = reduceMotion;
+    let autoShowsChar = reduceMotion || hasExplicitChar;
 
     let thinkBlend = 0;
     let charBlend = reduceMotion ? 1 : 0;
@@ -373,6 +393,19 @@
         } else if (sy <= cCenterY + 0.05 && cd <= cRad + 0.075) {
           inDarkMargin = true;
         }
+      } else if (emo === 'error') {
+        const tilt = reduceMotion ? 0 : Math.sin(time * 4.2) * 0.22;
+        const tc = Math.cos(tilt), ts = Math.sin(tilt);
+        const rx = dx * tc - dy * ts;
+        const ry = dx * ts + dy * tc;
+        const d1 = Math.abs(rx - ry) * 0.7071;
+        const d2 = Math.abs(rx + ry) * 0.7071;
+        const rad = Math.hypot(dx, dy);
+        if (rad <= 0.14 && (d1 <= 0.032 || d2 <= 0.032)) {
+          hitEye = true;
+        } else if (rad <= 0.195) {
+          inDarkMargin = true;
+        }
       } else {
         const rx = 0.125;
         const ry = Math.max(0.028, 0.138 * (1 - blinkAmt * 0.88));
@@ -433,6 +466,14 @@
           if (d <= 0.035) hitMouth = true;
           else if (d <= 0.082) inDarkMargin = true;
         }
+      } else if (emo === 'error') {
+        if (Math.abs(sx) <= 0.165) {
+          const wavePhase = reduceMotion ? 0 : time * 7.5;
+          const yArc = (0.225 + mShift) + Math.sin(sx * 24 + wavePhase) * 0.024;
+          const d = Math.abs(sy - yArc);
+          if (d <= 0.034) hitMouth = true;
+          else if (d <= 0.082) inDarkMargin = true;
+        }
       } else if (emo === 'surprised') {
         const oNorm = Math.hypot(sx / 0.072, (sy - (0.22 + mShift)) / 0.098);
         if (Math.abs(oNorm - 1.0) <= 0.34) hitMouth = true;
@@ -466,7 +507,7 @@
       const chY = (emo === 'excited') ? 0.18 : 0.15;
       const chX = 0.50;
       const chNorm = Math.hypot((Math.abs(sx) - chX) / 0.10, (sy - chY) / 0.054);
-      if (chNorm <= 1.0 && !hitEye && !hitMouth && emo !== 'crying') hitCheek = true;
+      if (chNorm <= 1.0 && !hitEye && !hitMouth && emo !== 'crying' && emo !== 'error') hitCheek = true;
 
       if (isCat && Math.abs(sx) >= 0.58 && Math.abs(sx) <= 0.84) {
         const wx = Math.abs(sx) - 0.58;
@@ -481,6 +522,7 @@
         if (emo === 'laughing') return { rC: 255, gC: 215, bC: 112, bright: 1.18, sz: 1.50, popZ: 0.028 };
         if (emo === 'excited') return { rC: 255, gC: 232, bC: 146, bright: 1.20, sz: 1.48, popZ: 0.028 };
         if (emo === 'crying') return { rC: 138, gC: 212, bC: 255, bright: 1.15, sz: 1.46, popZ: 0.026 };
+        if (emo === 'error') return { rC: 255, gC: 174, bC: 138, bright: 1.18, sz: 1.48, popZ: 0.028 };
         if (emo === 'sleepy') return { rC: 175, gC: 196, bC: 240, bright: 0.98, sz: 1.38, popZ: 0.022 };
         return { rC: 185, gC: 228, bC: 255, bright: 1.10, sz: 1.42, popZ: 0.026 };
       }
@@ -496,6 +538,7 @@
         if (emo === 'laughing') return { rC: 255, gC: 205, bC: 108, bright: 1.15, sz: 1.44, popZ: 0.024 };
         if (emo === 'excited') return { rC: 255, gC: 162, bC: 192, bright: 1.12, sz: 1.42, popZ: 0.024 };
         if (emo === 'crying') return { rC: 126, gC: 196, bC: 255, bright: 1.08, sz: 1.40, popZ: 0.022 };
+        if (emo === 'error') return { rC: 255, gC: 150, bC: 172, bright: 1.08, sz: 1.40, popZ: 0.022 };
         if (emo === 'surprised') return { rC: 238, gC: 248, bC: 255, bright: 1.12, sz: 1.40, popZ: 0.022 };
         if (emo === 'sleepy') return { rC: 165, gC: 188, bC: 232, bright: 0.90, sz: 1.34, popZ: 0.018 };
         if (isDeer) return { rC: 255, gC: 196, bC: 148, bright: 1.04, sz: 1.38, popZ: 0.022 };
@@ -591,6 +634,43 @@
         const a = ((fxRank - 14) / 4) * Math.PI * 2;
         return { x: 0.56 + Math.cos(a) * 0.012, y: -0.08 + Math.sin(a) * 0.012 + pop, z: 0.20, rC: 112, gC: 245, bC: 215, bright: 1.15, sz: 1.52 };
       }
+      if (emo === 'error') {
+        if (fxRank >= 64) return null;
+        if (fxRank < 28) {
+          // Animated cyan sweat-drop on upper right temple
+          const u = fxRank / 27;
+          const dropPhase = reduceMotion ? 0.35 : ((time * 0.52) % 1);
+          const dropY = -0.26 + dropPhase * 0.22;
+          const ang = u * Math.PI * 2;
+          const rx = Math.sin(ang) * 0.038 * (0.45 + 0.55 * (0.5 + 0.5 * Math.cos(ang)));
+          const ry = -Math.cos(ang) * 0.058;
+          return {
+            x: 0.50 + rx,
+            y: dropY + ry,
+            z: 0.26,
+            rC: 138, gC: 214, bC: 255,
+            bright: reduceMotion ? 1.05 : (0.55 + Math.sin(dropPhase * Math.PI) * 0.60),
+            sz: 1.44
+          };
+        }
+        // 3 orbiting dizzy stars above the head (36 dots: 12 per star)
+        const starIdx = Math.floor((fxRank - 28) / 12);
+        const sDot = (fxRank - 28) % 12;
+        const orbitAng = (reduceMotion ? 0.4 : time * 2.1) + starIdx * ((Math.PI * 2) / 3);
+        const cxS = Math.cos(orbitAng) * 0.42;
+        const cyS = -0.60 + Math.sin(orbitAng) * 0.06;
+        const czS = 0.08 + Math.sin(orbitAng) * 0.26;
+        const rayAng = (sDot / 12) * Math.PI * 2;
+        const rayRad = (sDot % 2 === 0) ? 0.042 : 0.018;
+        return {
+          x: cxS + Math.cos(rayAng) * rayRad,
+          y: cyS + Math.sin(rayAng) * rayRad,
+          z: czS,
+          rC: 255, gC: 204, bC: 124,
+          bright: 0.92 + 0.24 * Math.sin(orbitAng),
+          sz: 1.38
+        };
+      }
       return null;
     }
 
@@ -662,6 +742,9 @@
       smoothMX += (mouseX - smoothMX) * 0.06;
       smoothMY += (mouseY - smoothMY) * 0.06;
       keyBounce *= 0.88;
+      if (errorGlitchAmt > 0) {
+        errorGlitchAmt = reduceMotion ? 0 : Math.max(0, errorGlitchAmt - dtSec / ERROR_GLITCH_SEC);
+      }
 
       const dt = reduceMotion ? 0 : 0.012;
       t += dt;
@@ -735,6 +818,9 @@
       } else if (activeEmo === 'crying') {
         tgtPitch = perspectivePitch - 0.14;
         tgtRoll = Math.sin(t * 7.5) * 0.035;
+      } else if (activeEmo === 'error') {
+        tgtPitch = perspectivePitch - 0.10 + Math.cos(t * 2.4) * 0.04;
+        tgtRoll = Math.sin(t * 3.2) * 0.13;
       } else if (activeEmo === 'love') {
         tgtRoll = Math.sin(t * 2.2) * 0.095;
       } else if (activeEmo === 'sleepy') {
@@ -767,6 +853,9 @@
       } else if (activeEmo === 'crying') {
         charBobY = 0.035 + Math.sin(t * 9.5) * 0.010;
         sxMul = 0.98; syMul = 1.02;
+      } else if (activeEmo === 'error') {
+        charBobY = 0.025 + Math.sin(t * 4.0) * 0.014;
+        sxMul = 0.99; syMul = 1.01;
       } else if (activeEmo === 'surprised') {
         charBobY = -0.045;
         sxMul = 1.07; syMul = 1.07;
@@ -920,6 +1009,7 @@
               else if (activeEmo === 'laughing') { chR = 132; chG = 188; chB = 224; }
               else if (activeEmo === 'excited') { chR = 112; chG = 184; chB = 248; }
               else if (activeEmo === 'crying') { chR = 76; chG = 136; chB = 228; }
+              else if (activeEmo === 'error') { chR = 166; chG = 132; chB = 204; }
               else if (activeEmo === 'sleepy') { chR = 104; chG = 132; chB = 205; }
               else { chR = 96; chG = 166; chB = 242; }
             }
@@ -1090,7 +1180,25 @@
           sizeMul = sizeMul * (1 - thinkBlend) + tSz * thinkBlend;
         }
 
-        const lerpRate = reduceMotion ? 1.0 : ((thinkingNow && thinkBlend > 0.88) ? 0.88 : ((thinkingNow && thinkBlend > 0.65) ? 0.65 : 0.42));
+        if (errorGlitchAmt > 0.002) {
+          const gEnv = errorGlitchAmt * errorGlitchAmt;
+          const gPhase = (p.r * 13.7 + p.c * 7.3);
+          const burst = gEnv * 0.42;
+          const scanShift = Math.sin(p.r * 0.95 + t * 42) * gEnv * 0.16;
+          targetX += Math.cos(gPhase) * burst + scanShift;
+          targetY += Math.sin(gPhase * 1.3) * burst * 0.85;
+          targetZ += Math.sin(gPhase * 0.7) * burst * 0.65;
+          rCol += gEnv * 92;
+          gCol = Math.max(40, gCol - gEnv * 26);
+          bCol = Math.max(80, bCol - gEnv * 14);
+          energy = Math.min(1.35, energy + gEnv * 0.35);
+        }
+
+        const lerpRate = reduceMotion
+          ? 1.0
+          : (errorGlitchAmt > 0.002
+            ? 0.72
+            : ((thinkingNow && thinkBlend > 0.88) ? 0.88 : ((thinkingNow && thinkBlend > 0.65) ? 0.65 : 0.42)));
         p.px += (targetX - p.px) * lerpRate;
         p.py += (targetY - p.py) * lerpRate;
         p.pz += (targetZ - p.pz) * lerpRate;
@@ -1134,6 +1242,7 @@
         showingCharacter: shouldShowCharacter(),
         isTyping: isTypingLocked,
         isChatting,
+        errorActive: activeEmo === 'error',
         dotCount: TOTAL
       };
     }
@@ -1150,6 +1259,7 @@
       getCharacter: () => charStyle,
       getSnapshot,
       setTyping: ({ typing, progress, emotion, bounce }) => {
+        clearErrorRecovery();
         isTypingLocked = Boolean(typing);
         if (isTypingLocked) {
           isThinkingState = false;
@@ -1167,6 +1277,7 @@
         if (reduceMotion) requestAnimationFrame(render);
       },
       startThinking: () => {
+        clearErrorRecovery();
         isChatting = true;
         isTypingLocked = false;
         thinkRotationCursor = (thinkRotationCursor + 1) % THINK_ROTATION.length;
@@ -1178,6 +1289,7 @@
         return { thinkMode, thinkLabel: THINK_LABELS[thinkMode] };
       },
       stopThinking: (emotion) => {
+        clearErrorRecovery();
         isThinkingState = false;
         activeEmo = normalizeEmotion(emotion);
         autoShowsChar = true;
@@ -1185,20 +1297,46 @@
         measureDotWindow();
         if (reduceMotion) requestAnimationFrame(render);
       },
+      triggerError: () => {
+        clearErrorRecovery();
+        isThinkingState = false;
+        isTypingLocked = false;
+        autoShowsChar = true;
+        activeEmo = 'error';
+        errorGlitchAmt = reduceMotion ? 0 : 1.0;
+        onStateChange(getSnapshot());
+        measureDotWindow();
+        if (!reduceMotion) {
+          errorRecoveryTimer = setTimeout(() => {
+            errorRecoveryTimer = null;
+            if (!isThinkingState && !isTypingLocked && activeEmo === 'error') {
+              activeEmo = 'sleepy';
+              onStateChange(getSnapshot());
+            }
+          }, ERROR_RECOVERY_MS);
+        } else {
+          requestAnimationFrame(render);
+        }
+      },
       setEmotion: (emotion) => {
         if (isThinkingState) return;
         const nextEmo = normalizeEmotion(emotion);
+        clearErrorRecovery();
         isTypingLocked = false;
         activeEmo = nextEmo;
+        if (nextEmo === 'error' && !reduceMotion) {
+          errorGlitchAmt = 1.0;
+        }
         onStateChange(getSnapshot());
         if (reduceMotion) requestAnimationFrame(render);
       },
       resetToIdle: () => {
+        clearErrorRecovery();
         isChatting = false;
         isTypingLocked = false;
         isThinkingState = false;
         cycleElapsed = 0;
-        autoShowsChar = reduceMotion;
+        autoShowsChar = reduceMotion || hasExplicitChar;
         activeEmo = 'idle';
         onStateChange(getSnapshot());
         measureDotWindow();
