@@ -335,7 +335,7 @@
         ["l4"],
         ["rust", "kernel", "not listed", "doesn't list", "not in", "profile"]
       ],
-      "forbidSubstrings": [
+      "forbidClaims": [
         "10 years of rust",
         "ten years of rust"
       ]
