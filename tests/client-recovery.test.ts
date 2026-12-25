@@ -9,6 +9,8 @@ const CHAT_CLIENT_SOURCE = fs.readFileSync(CHAT_CLIENT_PATH, 'utf8');
 
 interface ClientHelpers {
   MAX_USER_MESSAGE_CHARS: number;
+  MAX_USER_TURNS_PER_SESSION: number;
+  TURN_WARNING_THRESHOLD: number;
   MAX_FOLLOW_UPS: number;
   MAX_FOLLOW_UP_CHARS: number;
   DEFAULT_CHAT_TIMEOUT_MS: number;
@@ -36,6 +38,17 @@ interface ClientHelpers {
     isTimeout: boolean;
     isOffline: boolean;
   }): { kind: string; kicker: string; message: string };
+  getTurnCapState(
+    userTurnCount: number,
+    maxTurns?: number,
+  ): {
+    used: number;
+    max: number;
+    remaining: number;
+    status: 'normal' | 'warning' | 'final' | 'reached';
+    counterText: string;
+    hintText: string;
+  };
   INSPECTOR_EMPTY_PAYLOAD_TEXT: string;
   buildSanitizedTurnTelemetry(
     rawData: unknown,
@@ -264,6 +277,11 @@ function createClientHarness(options: HarnessOptions) {
   const badge = new FakeElement('span', 'statusBadge');
   const form = new FakeElement('form', 'chatForm');
   const input = new FakeElement('input', 'promptInput');
+  input.setAttribute('placeholder', 'Ask about Loc’s work, side projects, or say hi…');
+  const turnCounter = new FakeElement('span', 'turnCounter');
+  turnCounter.hidden = true;
+  const turnHint = new FakeElement('p', 'turnHint');
+  turnHint.hidden = true;
   const messagesWrap = new FakeElement('div', 'messagesWrap');
   const messages = new FakeElement('section', 'messages');
   const sendBtn = new FakeElement('button', 'sendBtn');
@@ -324,6 +342,8 @@ function createClientHarness(options: HarnessOptions) {
     statusBadge: badge,
     chatForm: form,
     promptInput: input,
+    turnCounter,
+    turnHint,
     messagesWrap,
     messages,
     sendBtn,
@@ -491,6 +511,9 @@ function createClientHarness(options: HarnessOptions) {
   return {
     form,
     input,
+    sendBtn,
+    turnCounter,
+    turnHint,
     messages,
     newChatBtn,
     copyBriefBtn,
@@ -1945,12 +1968,12 @@ test('dots-engine exposes live smoothed fps, stateLabel, and beacon/lake onInter
   assert.ok(interactions.some((e) => e.kind === 'lake'));
 });
 
-test('turn-limit 429 renders Chat limit reached with Start new chat button that resets the session', async () => {
+test('turn-limit 429 renders calm Chat limit reached card without error glitch and resets on Start new chat', async () => {
   const helpers = loadHelpersOnly();
   const classified = helpers.classifyChatError({
     status: 429,
     serverError:
-      "You've reached the 12-turn limit for one chat. Start a new chat or email Loc at locphan2207@gmail.com.",
+      "You've reached the 12-turn limit for one chat — short threads keep replies fast and focused. Start a new chat to keep going, or email Loc at locphan2207@gmail.com.",
     isTimeout: false,
     isOffline: false,
   });
@@ -1995,7 +2018,7 @@ test('turn-limit 429 renders Chat limit reached with Start new chat button that 
           status: 429,
           json: async () => ({
             error:
-              "You've reached the 12-turn limit for one chat. Start a new chat or email Loc at locphan2207@gmail.com.",
+              "You've reached the 12-turn limit for one chat — short threads keep replies fast and focused. Start a new chat to keep going, or email Loc at locphan2207@gmail.com.",
           }),
         };
       }
@@ -2026,18 +2049,27 @@ test('turn-limit 429 renders Chat limit reached with Start new chat button that 
   assert.equal(payloads[1]?.sessionToken, 'tok-session-1');
   assert.equal(payloads[1]?.messages.length, 3);
 
-  const errorNotice = harness.messages.findAll((el) => el.classList.contains('msg__text--error'))[0];
-  assert.equal(errorNotice?.dataset.errorKind, 'turn_limit');
-  assert.equal(errorNotice?.querySelector('.msg__error-kicker')?.textContent, 'Chat limit reached');
+  // Renders calm limit card (not red error box) and does NOT trigger error glitch on companion
+  assert.equal(harness.engineCalls.some((c) => c.method === 'triggerError'), false);
+  assert.equal(harness.messages.findAll((el) => el.classList.contains('msg__text--error')).length, 0);
+  const limitCard = harness.messages.findAll((el) => el.classList.contains('msg__text--limit'))[0];
+  assert.equal(limitCard?.dataset.errorKind, 'turn_limit');
+  assert.equal(limitCard?.querySelector('.msg__error-kicker')?.textContent, 'Chat limit reached');
+  assert.equal(harness.input.disabled, true);
+  assert.equal(harness.sendBtn.disabled, true);
 
-  const actionBtn = harness.messages.findAll((el) => el.classList.contains('retry-btn'))[0];
+  const actionBtn = harness.messages.findAll((el) => el.classList.contains('retry-btn--new-chat'))[0];
   assert.ok(actionBtn);
-  assert.equal(actionBtn.classList.contains('retry-btn--new-chat'), true);
   assert.match(actionBtn.textContent, /Start new chat/);
+  const noteBtn = harness.messages.findAll((el) => el.classList.contains('retry-btn--note'))[0];
+  assert.ok(noteBtn);
+  assert.match(noteBtn.textContent, /Leave Loc a note/);
 
-  // Clicking Start new chat clears the thread, history, and sessionToken
+  // Clicking Start new chat clears the thread, history, sessionToken, and unlocks the composer
   actionBtn.click();
   assert.equal(harness.messages.children.length, 0);
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.sendBtn.disabled, false);
 
   harness.input.value = 'Hello again';
   harness.form.dispatch('submit', { preventDefault() {} });
@@ -2047,6 +2079,103 @@ test('turn-limit 429 renders Chat limit reached with Start new chat button that 
   assert.equal(payloads[2]?.sessionToken, undefined);
   assert.equal(payloads[2]?.messages.length, 1);
   assert.equal(payloads[2]?.messages[0]?.content, 'Hello again');
+});
+
+test('proactive turn-cap UX stays hidden on turns 1-8, warns on turns 9-11, and wraps up calmly at turn 12', async () => {
+  const helpers = loadHelpersOnly();
+  assert.equal(helpers.MAX_USER_TURNS_PER_SESSION, 12);
+  assert.equal(helpers.getTurnCapState(8).status, 'normal');
+  assert.equal(helpers.getTurnCapState(9).status, 'warning');
+  assert.equal(helpers.getTurnCapState(9).counterText, '3 left');
+  assert.equal(helpers.getTurnCapState(11).status, 'final');
+  assert.equal(helpers.getTurnCapState(11).counterText, '1 left');
+  assert.equal(helpers.getTurnCapState(12).status, 'reached');
+  assert.equal(helpers.getTurnCapState(12).counterText, '12/12');
+
+  let callCount = 0;
+  const harness = createClientHarness({
+    href: 'https://loc-phan.cloud.run/?char=cat',
+    fetchImpl: async () => {
+      callCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply: `Reply ${callCount}.`,
+          emotion: 'neutral',
+          sessionToken: 'tok-12',
+          cards: [],
+          visual: null,
+          followUps: ['Follow up?'],
+        }),
+      };
+    },
+  });
+
+  // Turns 1..8: counter & hint remain hidden
+  for (let t = 1; t <= 8; t += 1) {
+    harness.input.value = `Question ${t}`;
+    harness.form.dispatch('submit', { preventDefault() {} });
+    await flushAsync(40);
+  }
+  assert.equal(callCount, 8);
+  assert.equal(harness.turnCounter.hidden, true);
+  assert.equal(harness.turnHint.hidden, true);
+
+  // Turn 9 (3 remaining): subtle counter + plain-English explanation hint appear
+  harness.input.value = 'Question 9';
+  harness.form.dispatch('submit', { preventDefault() {} });
+  await flushAsync(40);
+  assert.equal(harness.turnCounter.hidden, false);
+  assert.equal(harness.turnCounter.textContent, '3 left');
+  assert.equal(harness.turnHint.hidden, false);
+  assert.match(harness.turnHint.textContent, /3 turns left in this chat/i);
+  assert.match(harness.turnHint.textContent, /12-turn threads keep replies fast/i);
+
+  // Turn 10 & Turn 11 (1 remaining -> final highlight)
+  for (let t = 10; t <= 11; t += 1) {
+    harness.input.value = `Question ${t}`;
+    harness.form.dispatch('submit', { preventDefault() {} });
+    await flushAsync(40);
+  }
+  assert.equal(harness.turnCounter.textContent, '1 left');
+  assert.equal(harness.turnCounter.classList.contains('is-final'), true);
+  assert.equal(harness.turnHint.classList.contains('is-final'), true);
+  assert.equal(harness.input.disabled, false);
+
+  // Turn 12 completes -> calm wrap-up card, limit chips, and composer locked until New chat
+  harness.input.value = 'Question 12';
+  harness.form.dispatch('submit', { preventDefault() {} });
+  await flushAsync(60);
+
+  assert.equal(callCount, 12);
+  assert.equal(harness.turnCounter.textContent, '12/12');
+  assert.equal(harness.turnCounter.classList.contains('is-reached'), true);
+  assert.equal(harness.input.disabled, true);
+  assert.equal(harness.sendBtn.disabled, true);
+  assert.equal(harness.starterChipsEl.dataset.mode, 'limit');
+
+  const wrapCard = harness.messages.findAll((el) => el.classList.contains('msg__text--limit'))[0];
+  assert.ok(wrapCard);
+  assert.equal(wrapCard.querySelector('.msg__error-kicker')?.textContent, '12-turn chat complete');
+  assert.match(wrapCard.textContent, /capped at 12 turns/i);
+
+  // Attempting to submit while locked does NOT fire a doomed 13th network call
+  harness.input.value = 'Should not send';
+  harness.form.dispatch('submit', { preventDefault() {} });
+  await flushAsync(40);
+  assert.equal(callCount, 12);
+
+  // Clicking the Start new chat chip resets counter, hint, chips, and composer
+  const newChatChip = harness.starterChipsEl.findAll(
+    (el) => el.getAttribute('data-action') === 'new-chat',
+  )[0];
+  assert.ok(newChatChip);
+  newChatChip.click();
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.turnCounter.hidden, true);
+  assert.equal(harness.turnHint.hidden, true);
+  assert.equal(harness.starterChipsEl.dataset.mode, 'starter');
 });
 
 

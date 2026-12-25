@@ -352,7 +352,7 @@ export class ChatService {
     if (userTurnCount > MAX_USER_TURNS_PER_SESSION) {
       throw new ChatServiceError(
         429,
-        `You've reached the ${MAX_USER_TURNS_PER_SESSION}-turn limit for one chat. Start a new chat or email Loc at locphan2207@gmail.com.`,
+        `You've reached the ${MAX_USER_TURNS_PER_SESSION}-turn limit for one chat — short threads keep replies fast and focused. Start a new chat to keep going, or email Loc at locphan2207@gmail.com.`,
       );
     }
 

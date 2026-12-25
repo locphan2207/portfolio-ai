@@ -70,10 +70,12 @@
             placeholder="Ask about Loc’s work, side projects, or say hi…"
             aria-label="Ask Loc's AI anything"
           >
+          <span class="turn-counter" id="turnCounter" hidden aria-hidden="true"></span>
           <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
           </button>
         </form>
+        <p class="turn-hint" id="turnHint" role="status" aria-live="polite" hidden></p>
 
         <div class="chips" id="starterChips" role="region" aria-label="Suggested prompts">
           <button type="button" class="chip" data-q="What does Loc build at Google?">Google systems</button>

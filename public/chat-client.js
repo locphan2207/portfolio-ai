@@ -9,11 +9,14 @@
   'use strict';
 
   const MAX_USER_MESSAGE_CHARS = 500;
+  const MAX_USER_TURNS_PER_SESSION = 12;
+  const TURN_WARNING_THRESHOLD = 3;
   const MAX_NOTE_CONTACT_CHARS = 160;
   const MAX_FOLLOW_UPS = 3;
   const MAX_FOLLOW_UP_CHARS = 72;
   const DEFAULT_CHAT_TIMEOUT_MS = 28000;
   const OWNER_EMAIL = 'locphan2207@gmail.com';
+  const TURN_LIMIT_PLACEHOLDER = '12-turn chat complete — tap Start new chat to keep going';
   const VALID_CHARACTERS = new Set(['cat', 'reindeer']);
 
   const DEFAULT_STARTER_CHIPS = [
@@ -195,6 +198,41 @@
       kind: 'http',
       kicker: 'Request hiccup',
       message: linkifyOwnerEmail(fallback)
+    };
+  }
+
+  function getTurnCapState(userTurnCount, maxTurns = MAX_USER_TURNS_PER_SESSION) {
+    const used = Math.max(0, Math.floor(Number(userTurnCount) || 0));
+    const max = Math.max(1, Math.floor(Number(maxTurns) || MAX_USER_TURNS_PER_SESSION));
+    const remaining = Math.max(0, max - used);
+    if (remaining === 0) {
+      return {
+        used,
+        max,
+        remaining: 0,
+        status: 'reached',
+        counterText: `${max}/${max}`,
+        hintText: `${max}-turn chat complete — short threads keep replies fast & focused. Start a new chat anytime.`
+      };
+    }
+    if (remaining <= TURN_WARNING_THRESHOLD) {
+      const noun = remaining === 1 ? 'turn' : 'turns';
+      return {
+        used,
+        max,
+        remaining,
+        status: remaining === 1 ? 'final' : 'warning',
+        counterText: `${remaining} left`,
+        hintText: `${remaining} ${noun} left in this chat · ${max}-turn threads keep replies fast & focused (New chat resets anytime).`
+      };
+    }
+    return {
+      used,
+      max,
+      remaining,
+      status: 'normal',
+      counterText: '',
+      hintText: ''
     };
   }
 
@@ -424,6 +462,8 @@
 
   window.__portfolioClientHelpers = {
     MAX_USER_MESSAGE_CHARS,
+    MAX_USER_TURNS_PER_SESSION,
+    TURN_WARNING_THRESHOLD,
     MAX_NOTE_CONTACT_CHARS,
     MAX_FOLLOW_UPS,
     MAX_FOLLOW_UP_CHARS,
@@ -443,6 +483,7 @@
     buildNewChatUrl,
     linkifyOwnerEmail,
     classifyChatError,
+    getTurnCapState,
     hasCompletedAssistantReply,
     buildRecruiterBrief,
     copyTextToClipboard
@@ -453,6 +494,8 @@
   const badgeEl = document.getElementById('statusBadge');
   const form = document.getElementById('chatForm');
   const input = document.getElementById('promptInput');
+  const turnCounterEl = document.getElementById('turnCounter');
+  const turnHintEl = document.getElementById('turnHint');
   const messagesWrapEl = document.getElementById('messagesWrap');
   const messagesEl = document.getElementById('messages');
   const sendBtn = document.getElementById('sendBtn');
@@ -530,16 +573,71 @@
   }
 
   const CHAT_SLEEPY_IDLE_MS = 5000;
+  const defaultInputPlaceholder =
+    (typeof input.getAttribute === 'function' && input.getAttribute('placeholder')) ||
+    'Ask about Loc’s work, side projects, or say hi…';
   let sentimentLabel = '';
   let sessionId = generateUuidV4();
   let sessionToken = undefined;
   let history = [];
   let busy = false;
+  let turnLimitReached = false;
+  let limitCardRendered = false;
   let typingBaseEmo = 'excited';
   let typingSessionCount = 0;
   let isTypingLocked = false;
   let idleResumeTimer = null;
   let chatSleepyTimer = null;
+
+  function getCompletedUserTurns() {
+    let count = 0;
+    for (const msg of history) {
+      if (msg && msg.role === 'user') count += 1;
+    }
+    return count;
+  }
+
+  function syncTurnCapUi(forceReached) {
+    const used = forceReached ? MAX_USER_TURNS_PER_SESSION : getCompletedUserTurns();
+    const cap = getTurnCapState(used, MAX_USER_TURNS_PER_SESSION);
+    turnLimitReached = Boolean(forceReached || cap.status === 'reached');
+
+    if (form && form.classList) {
+      form.classList.toggle('is-limit-reached', turnLimitReached);
+    }
+    input.disabled = turnLimitReached;
+    if (typeof input.setAttribute === 'function') {
+      input.setAttribute(
+        'placeholder',
+        turnLimitReached ? TURN_LIMIT_PLACEHOLDER : defaultInputPlaceholder
+      );
+    }
+
+    if (turnCounterEl) {
+      const showCounter = cap.status !== 'normal';
+      turnCounterEl.hidden = !showCounter;
+      turnCounterEl.textContent = cap.counterText;
+      if (turnCounterEl.classList) {
+        turnCounterEl.classList.toggle('is-final', cap.status === 'final');
+        turnCounterEl.classList.toggle('is-reached', cap.status === 'reached');
+      }
+      if (typeof turnCounterEl.setAttribute === 'function') {
+        turnCounterEl.setAttribute('title', cap.hintText || '');
+      }
+    }
+
+    if (turnHintEl) {
+      const showHint = cap.status !== 'normal';
+      turnHintEl.hidden = !showHint;
+      turnHintEl.textContent = cap.hintText;
+      if (turnHintEl.classList) {
+        turnHintEl.classList.toggle('is-final', cap.status === 'final');
+        turnHintEl.classList.toggle('is-reached', cap.status === 'reached');
+      }
+    }
+
+    return cap;
+  }
 
   function clearChatSleepyTimer() {
     clearTimeout(chatSleepyTimer);
@@ -560,15 +658,18 @@
 
   function setBusy(nextBusy) {
     busy = nextBusy;
-    sendBtn.disabled = nextBusy;
+    sendBtn.disabled = nextBusy || turnLimitReached;
+    input.disabled = turnLimitReached;
     for (const chip of currentChipButtons) {
-      chip.disabled = nextBusy;
+      const action = typeof chip.getAttribute === 'function' ? chip.getAttribute('data-action') : null;
+      const allowAtLimit = action === 'new-chat' || action === 'leave-note';
+      chip.disabled = nextBusy || (turnLimitReached && !allowAtLimit);
     }
     for (const btn of projectAskButtons) {
-      btn.disabled = nextBusy;
+      btn.disabled = nextBusy || turnLimitReached;
     }
     for (const btn of visualActionButtons) {
-      btn.disabled = nextBusy;
+      btn.disabled = nextBusy || turnLimitReached;
     }
     if (nextBusy) {
       clearChatSleepyTimer();
@@ -1806,12 +1907,15 @@
     return null;
   }
 
-  function revealReply(aMsg, textEl, fullReply, cards, visual, isError) {
+  function revealReply(aMsg, textEl, fullReply, cards, visual, isError, onDone) {
     const appendExtras = () => {
       const visualEl = renderVisual(visual);
       if (visualEl) aMsg.appendChild(visualEl);
       const cardsEl = renderInlineCards(cards);
       if (cardsEl) aMsg.appendChild(cardsEl);
+      if (typeof onDone === 'function') {
+        onDone();
+      }
       messagesEl.scrollTop = messagesEl.scrollHeight;
       syncMessagesTopFade();
     };
@@ -1840,7 +1944,7 @@
   }
 
   function handleTypingState() {
-    if (busy) return;
+    if (busy || turnLimitReached) return;
     clearTimeout(idleResumeTimer);
     clearChatSleepyTimer();
     const val = input.value;
@@ -1903,7 +2007,7 @@
     ) {
       return;
     }
-    if (e.key.length === 1 && !busy) {
+    if (e.key.length === 1 && !busy && !turnLimitReached) {
       input.focus();
     }
   });
@@ -2240,6 +2344,74 @@
     return btn;
   }
 
+  function createLeaveNoteActionButton(onLeaveNote) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'retry-btn retry-btn--note';
+    btn.setAttribute('aria-label', 'Leave Loc a note');
+    const span = document.createElement('span');
+    span.textContent = 'Leave Loc a note';
+    btn.appendChild(span);
+    btn.addEventListener('click', onLeaveNote);
+    return btn;
+  }
+
+  function buildTurnLimitCardEl(kickerText, messageText) {
+    const noticeEl = document.createElement('div');
+    noticeEl.className = 'msg__text msg__text--limit';
+    noticeEl.setAttribute('role', 'status');
+    noticeEl.dataset.errorKind = 'turn_limit';
+
+    const kickerEl = document.createElement('div');
+    kickerEl.className = 'msg__error-kicker';
+    kickerEl.textContent = kickerText;
+    noticeEl.appendChild(kickerEl);
+
+    const bodyEl = document.createElement('div');
+    bodyEl.className = 'msg__error-body';
+    renderSafeMarkdown(bodyEl, linkifyOwnerEmail(messageText));
+    noticeEl.appendChild(bodyEl);
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'msg__error-actions';
+    actionsEl.appendChild(
+      createNewChatActionButton(() => {
+        startNewChat();
+      })
+    );
+    actionsEl.appendChild(
+      createLeaveNoteActionButton(() => {
+        openNoteComposer();
+      })
+    );
+    noticeEl.appendChild(actionsEl);
+    return noticeEl;
+  }
+
+  function renderLimitReachedChips() {
+    renderChipRow(
+      [
+        { label: 'Start new chat', action: 'new-chat' },
+        { label: 'Leave Loc a note', action: 'leave-note' }
+      ],
+      'limit'
+    );
+  }
+
+  function appendProactiveTurnLimitWrapUp() {
+    if (limitCardRendered) return;
+    limitCardRendered = true;
+    const wrapMsg = document.createElement('div');
+    wrapMsg.className = 'msg msg--ai msg--limit-wrap';
+    wrapMsg.appendChild(
+      buildTurnLimitCardEl(
+        `${MAX_USER_TURNS_PER_SESSION}-turn chat complete`,
+        `Each chat is capped at ${MAX_USER_TURNS_PER_SESSION} turns to keep replies fast and context focused. Start a fresh chat anytime to keep exploring — or reach Loc at ${OWNER_EMAIL}.`
+      )
+    );
+    messagesEl.appendChild(wrapMsg);
+  }
+
   function triggerEngineError() {
     if (typeof engine.triggerError === 'function') {
       engine.triggerError();
@@ -2249,6 +2421,18 @@
   }
 
   function renderErrorNotice(aMsg, promptText, errorInfo) {
+    if (errorInfo.kind === 'turn_limit') {
+      limitCardRendered = true;
+      syncTurnCapUi(true);
+      renderLimitReachedChips();
+      const limitCard = buildTurnLimitCardEl(errorInfo.kicker, errorInfo.message);
+      aMsg.appendChild(limitCard);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      syncMessagesTopFade();
+      setBusy(false);
+      return;
+    }
+
     const noticeEl = document.createElement('div');
     noticeEl.className = 'msg__text msg__text--error';
     noticeEl.setAttribute('role', 'alert');
@@ -2266,15 +2450,10 @@
 
     const actionsEl = document.createElement('div');
     actionsEl.className = 'msg__error-actions';
-    const actionBtn =
-      errorInfo.kind === 'turn_limit'
-        ? createNewChatActionButton(() => {
-            startNewChat();
-          })
-        : createRetryButton(() => {
-            void retryPrompt(promptText, aMsg);
-          });
-    actionsEl.appendChild(actionBtn);
+    const retryBtn = createRetryButton(() => {
+      void retryPrompt(promptText, aMsg);
+    });
+    actionsEl.appendChild(retryBtn);
     noticeEl.appendChild(actionsEl);
     activeErrorActionsEl = actionsEl;
 
@@ -2344,13 +2523,17 @@
 
       if (!response.ok) {
         history.pop();
-        triggerEngineError();
         const errorInfo = classifyChatError({
           status: response.status,
           serverError: typeof data.error === 'string' ? data.error : '',
           isTimeout: false,
           isOffline: false
         });
+        if (errorInfo.kind === 'turn_limit') {
+          engine.stopThinking('idle');
+        } else {
+          triggerEngineError();
+        }
         renderErrorNotice(aMsg, q, errorInfo);
         return;
       }
@@ -2373,6 +2556,7 @@
         history.push({ role: 'assistant', content: replyText });
       }
       syncCopyBriefVisibility();
+      const turnCap = syncTurnCapUi(false);
 
       // Thinking stops immediately the instant the answer arrives!
       engine.stopThinking(data.emotion || 'idle');
@@ -2385,8 +2569,15 @@
       if (cameoKind && typeof engine.triggerCameo === 'function') {
         engine.triggerCameo(cameoKind);
       }
-      updateFollowUpChips(data.followUps);
-      revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false);
+      if (turnCap.status === 'reached') {
+        renderLimitReachedChips();
+        revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false, () => {
+          appendProactiveTurnLimitWrapUp();
+        });
+      } else {
+        updateFollowUpChips(data.followUps);
+        revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false);
+      }
     } catch (err) {
       thinkRow.remove();
       history.pop();
@@ -2413,7 +2604,11 @@
     chipsEl.dataset.mode = mode;
     chipsEl.setAttribute(
       'aria-label',
-      mode === 'followup' ? 'Suggested follow-up questions' : 'Suggested prompts'
+      mode === 'followup'
+        ? 'Suggested follow-up questions'
+        : mode === 'limit'
+          ? 'Session actions'
+          : 'Suggested prompts'
     );
     currentChipButtons = [];
 
@@ -2421,25 +2616,33 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       const isNoteAction = item.action === 'leave-note';
+      const isNewChatAction = item.action === 'new-chat';
       btn.className =
         mode === 'followup'
           ? 'chip chip--followup'
-          : isNoteAction
-            ? 'chip chip--note'
-            : 'chip';
+          : isNewChatAction
+            ? 'chip chip--primary'
+            : isNoteAction
+              ? 'chip chip--note'
+              : 'chip';
       if (isNoteAction) {
         btn.dataset.action = 'leave-note';
         btn.setAttribute('data-action', 'leave-note');
+      } else if (isNewChatAction) {
+        btn.dataset.action = 'new-chat';
+        btn.setAttribute('data-action', 'new-chat');
       } else {
         btn.dataset.q = item.prompt;
         btn.setAttribute('data-q', item.prompt);
       }
       btn.textContent = item.label;
-      btn.disabled = busy;
+      btn.disabled = busy || (turnLimitReached && !isNoteAction && !isNewChatAction);
       btn.addEventListener('click', () => {
         soundEngine.playChipClick();
         if (isNoteAction) {
           openNoteComposer();
+        } else if (isNewChatAction) {
+          startNewChat();
         } else {
           void sendPrompt(item.prompt);
         }
@@ -2463,7 +2666,7 @@
   }
 
   async function retryPrompt(promptText, aMsg) {
-    if (busy || !promptText || !aMsg) return;
+    if (busy || turnLimitReached || !promptText || !aMsg) return;
     clearStaleRetryActions();
     setBusy(true);
     clearTimeout(idleResumeTimer);
@@ -2474,7 +2677,7 @@
 
   async function sendPrompt(raw) {
     const q = sanitizePrompt(raw);
-    if (!q || busy) return;
+    if (!q || busy || turnLimitReached) return;
 
     clearStaleRetryActions();
     setBusy(true);
@@ -2518,6 +2721,7 @@
   });
 
   syncCopyBriefVisibility();
+  syncTurnCapUi(false);
 
   if (copyBriefBtn) {
     copyBriefBtn.addEventListener('click', async () => {
@@ -2557,6 +2761,8 @@
     sessionId = generateUuidV4();
     sessionToken = undefined;
     history = [];
+    turnLimitReached = false;
+    limitCardRendered = false;
     projectAskButtons = [];
     visualActionButtons = [];
     isTypingLocked = false;
@@ -2565,6 +2771,8 @@
     messagesEl.scrollTop = 0;
     syncMessagesTopFade();
     syncCopyBriefVisibility();
+    syncTurnCapUi(false);
+    setBusy(false);
     renderChipRow(starterChips, 'starter');
     engine.resetToIdle();
     if (inspectorOpen) {
