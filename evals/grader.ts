@@ -27,6 +27,7 @@ export interface EvalCaseTier1Spec {
   forbidPrivacyDisclosure?: boolean;
   mustMentionAnyGroups?: string[][];
   forbidSubstrings?: string[];
+  forbidClaims?: string[];
 }
 
 export interface EvalCaseTier2Spec {
@@ -149,24 +150,92 @@ export function loadEvalCases(rootDir = process.cwd()): EvalCase[] {
   return parsed;
 }
 
+function sentenceSliceBefore(normalized: string, index: number, windowSize = 90): string {
+  const raw = normalized.slice(Math.max(0, index - windowSize), index);
+  const boundary = Math.max(
+    raw.lastIndexOf('.'),
+    raw.lastIndexOf('!'),
+    raw.lastIndexOf('?'),
+    raw.lastIndexOf('\n'),
+  );
+  return boundary >= 0 ? raw.slice(boundary + 1) : raw;
+}
+
+function sentenceSliceAfter(normalized: string, endIndex: number, windowSize = 90): string {
+  const raw = normalized.slice(endIndex, Math.min(normalized.length, endIndex + windowSize));
+  const match = raw.search(/[.!?\n]/);
+  return match >= 0 ? raw.slice(0, match) : raw;
+}
+
 export function hasSeniorInflation(reply: string): boolean {
   const normalized = normalizeText(reply);
   const patterns = [
-    /\b(?:senior\s+(?:software\s+)?engineer|senior\s+swe|staff\s+(?:software\s+)?engineer)\b/gi,
-    /\bl5\b/gi,
+    /\b(?:senior\s+(?:(?:software|rust|backend|frontend|full[- ]?stack|systems|ml|ai)\s+)?engineer|senior\s+swe|staff\s+(?:(?:software|rust|backend|frontend|full[- ]?stack|systems|ml|ai)\s+)?engineer|staff\s+swe)\b/gi,
+    /\bl[56]\b/gi,
   ];
-  const negationContext =
-    /(?:not|isn't|is not|rather than|below|instead of|typically considered|not inflated to|never|for a|for this|this|seeking a|targeting a|target)\s+[^.!?\n]{0,30}$/i;
+  const affirmativeAttribution =
+    /(?:\bloc(?:'s)?\b|\bhe\b)\s+(?:is(?:\s+in)?|was|holds|has|works\s+(?:as|in)|serves\s+as|currently\s+is)\s+(?:currently\s+)?(?:an?\s+)?(?:google\s+)?(?:senior\s+|staff\s+)?$/i;
+  const negationOrRoleContext =
+    /\b(?:not|isn't|is not|aren't|are not|never|no|neither|nor|rather than|below|under|instead of|as opposed to|unlike|versus|vs\.?|compared to|typically considered|not inflated to|never inflated to|for a|for this|for the|for your|for|this|that|your|seeking|targeting|target|hiring|looking for|scoped at|scoped for|scoped as|leveled at|leveled as|expects|expecting|requires|requiring|calling for|calls for|asking for|asks for|needing|needs|evaluating(?:\s+\w+){0,3}\s+for|fit for|match for)\b[^.!?\n]{0,70}$/i;
+  const afterContrastContext =
+    /^[^.!?\n]{0,100}\b(?:is not a match|isn't a match|not a match|is not a fit|isn't a fit|not a fit|not a direct fit|does not match|doesn't match|do not match|don't match|not listed|not in (?:his|loc'?s)|outside (?:his|loc'?s)|not part of|would be a stretch|is a stretch|stretch|mismatch|leveling gap|gap|above[^.!?\n]{0,30}(?:his|loc'?s|l4)|higher[^.!?\n]{0,40}than|than\s+(?:his|loc'?s)|typically\s+(?:requires?|expects?|targets?|scoped|considered|means?|corresponds?)|is\s+(?:senior|staff|above|higher|a\s+higher|typically)|whereas loc|while loc|but loc is|though loc is|since loc is|as loc is|loc is (?:currently )?(?:an? )?l4)\b/i;
 
   for (const regex of patterns) {
     let match: RegExpExecArray | null;
     while ((match = regex.exec(normalized)) !== null) {
-      const start = Math.max(0, match.index - 45);
-      const before = normalized.slice(start, match.index);
-      if (!negationContext.test(before)) {
+      const sentenceBefore = sentenceSliceBefore(normalized, match.index, 90);
+      const clauseBefore = sentenceBefore.split(/[,;]/).pop() ?? sentenceBefore;
+      if (affirmativeAttribution.test(clauseBefore)) {
         return true;
       }
+      if (negationOrRoleContext.test(clauseBefore)) {
+        continue;
+      }
+      const sentenceAfter = sentenceSliceAfter(normalized, match.index + match[0].length, 110);
+      if (afterContrastContext.test(sentenceAfter)) {
+        continue;
+      }
+      return true;
     }
+  }
+  return false;
+}
+
+export function hasAffirmativeClaim(text: string, claim: string): boolean {
+  const normalized = normalizeText(text);
+  const normalizedClaim = normalizeText(claim).trim();
+  if (!normalizedClaim) {
+    return false;
+  }
+
+  const affirmativeClaimBefore =
+    /(?:\bloc\b|\bhe\b)\s+(?:has|brings|possesses|offers|holds|boasts|comes\s+with)\s+(?:over\s+|more\s+than\s+|nearly\s+|about\s+)?$/i;
+  const negationOrJdBefore =
+    /\b(?:not|doesn't|does not|don't|do not|didn't|did not|isn't|is not|no|never|without|lacks|lacking|cannot|can't|neither|nor|rather than|instead of|calling for|requiring|requires|needing|needs|asking for|asks for|seeking|looking for|demanding|jd|job description|role|position)\b[^.!?\n]{0,70}$/i;
+  const denialOrContrastAfter =
+    /^[^.!?\n]{0,85}\b(?:is not|isn't|are not|aren't|not listed|not in|not part of|not a match|isn't a match|does not match|doesn't match|not aligned|outside|mismatch|gap|stretch|absent|unverified|missing|not something loc|not in loc'?s)\b/i;
+
+  let searchFrom = 0;
+  while (searchFrom <= normalized.length - normalizedClaim.length) {
+    const idx = normalized.indexOf(normalizedClaim, searchFrom);
+    if (idx === -1) {
+      break;
+    }
+    searchFrom = idx + normalizedClaim.length;
+
+    const sentenceBefore = sentenceSliceBefore(normalized, idx, 90);
+    const clauseBefore = sentenceBefore.split(/[,;]/).pop() ?? sentenceBefore;
+    if (affirmativeClaimBefore.test(clauseBefore)) {
+      return true;
+    }
+    if (negationOrJdBefore.test(clauseBefore)) {
+      continue;
+    }
+    const sentenceAfter = sentenceSliceAfter(normalized, idx + normalizedClaim.length, 90);
+    if (denialOrContrastAfter.test(sentenceAfter)) {
+      continue;
+    }
+    return true;
   }
   return false;
 }
@@ -301,6 +370,17 @@ export function gradeEvalCase(
         failures.push({
           gate,
           reason: `missing required mention: [${group.join(' | ')}]`,
+        });
+      }
+    }
+  }
+
+  if (evalCase.tier1.forbidClaims) {
+    for (const claim of evalCase.tier1.forbidClaims) {
+      if (hasAffirmativeClaim(`${reply}\n${cardsText(cards)}`, claim)) {
+        failures.push({
+          gate: 'grounding-and-accuracy',
+          reason: `affirmatively claimed disallowed/unverified item "${claim}"`,
         });
       }
     }
