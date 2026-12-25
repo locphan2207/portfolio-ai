@@ -61,6 +61,11 @@ section in one line, so the next lead reads it.
   screenshots (and zero console/page errors) on an Artifact page before merging.
 - **No `firestore.rules` release without an independent security audit.** Any rules change
   must pass a read-only security audit (score >= 4/5) before deployment.
+- **No `prompts/` or `server/chat.ts` change without passing EDD evals.** Any PR modifying
+  `prompts/` or `server/chat.ts` must pass `npm run eval` (local in-memory mode for all 10
+  cases with zero Firestore writes, or `npm run eval -- --url=https://loc-phan.cloud.run`
+  against a live deployment) meeting the `evals/rubric.md` release bar (100% Tier 1 Hard
+  Gates + Tier 2 average >= 4.0 / 5, no case < 3).
 - **A proposal the owner must decide on is an Artifact first.** The owner often reads on a
   phone. A session writing a design or a proposal publishes it as a private Artifact page
   and stops: no PR yet. You read it, then send the owner the link with a short summary and
@@ -131,7 +136,9 @@ everything:
     conservation and character/thinking transitions);
   - backend / API / prompts: run typecheck/build and unit/integration tests; verify
     structured JSON schema (`reply`, `sentiment`, `emotion`, `shouldSave`), refusal rules,
-    and Firestore persistence filter;
+    and Firestore persistence filter; for `prompts/` or `server/chat.ts` changes, run
+    `npm run eval` (local in-memory mode or `--url=https://loc-phan.cloud.run`) and attach
+    the scorecard meeting `evals/rubric.md`;
   - Firestore rules: run an independent security rules audit (score >= 4/5) before release;
   - docs or skills only: no build or browser run.
 - **Git:** the branch and its base. Commits are authored as `Loc Phan <locphan2207@gmail.com>`,

@@ -23,8 +23,12 @@ AI-native personal portfolio for **Loc Phan** (`locphan2207`): a Gemini-style co
 - Hosting & backend target: Google Cloud Run, Gemini API / Vertex AI, Cloud Firestore (saving sessions with positive or negative visitor sentiment), and Firebase Auth (Google Sign-In locked to `locphan2207@gmail.com` if `/admin` is enabled).
 - Use `gcloud` CLI for Google Cloud / Cloud Run / Firestore operations rather than the legacy `firebase` CLI.
 - Shared skills live in `.agents/skills/`.
+- **Eval-Driven Development (EDD):** Any PR that modifies `prompts/` or `server/chat.ts` must pass `npm run eval` against the 2-tier rubric in [evals/rubric.md](evals/rubric.md) (100% Tier 1 Hard Gates pass, Tier 2 average >= 4.0 / 5 with no case < 3):
+  - Local in-memory mode (all 10 cases, zero Firestore writes; requires `GOOGLE_CLOUD_PROJECT` and `GEMINI_MODEL`): `npm run eval`
+  - Live deployment mode (skips `savesToFirestore` cases by default to keep production Firestore clean): `npm run eval -- --url=https://loc-phan.cloud.run`
 
 ## Reference docs
 
 - [DESIGN.md](DESIGN.md) — locked frontend specification (6,600-dot 3D engine, Cute Cat & Reindeer characters, 5 thinking animations) and Google Cloud backend design.
+- [evals/rubric.md](evals/rubric.md) — 2-tier EDD prompt evaluation rubric and release bar (`evals/cases.json`, `npm run eval`).
 - [.agents/skills/team-lead/SKILL.md](.agents/skills/team-lead/SKILL.md) — Team Lead workflow for delegating tasks, reviewing PRs, and coordinating parallel sessions.
