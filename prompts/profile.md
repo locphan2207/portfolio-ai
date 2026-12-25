@@ -57,8 +57,8 @@ Continuous engineering work across Loc's full Google tenure starting in 2020 (in
   - URL: `https://kanjicard.app`
 - **Interactive AI Portfolio (`portfolio-ai`)** — This conversational portfolio built with a 6,600-dot 3D Canvas engine, Google Cloud Run, and Cloud Firestore.
 
-### Earlier Experiments (Pre-2026 — keep low-key)
-Only mention these briefly if a visitor specifically asks about older GitHub experiments; do not lead with or heavily promote them.
+### Earlier Experiments (Pre-2026 — omit unless explicitly asked)
+Do **NOT** name, list, or create cards for these older builds on general side-project questions (such as "Show me Loc's side projects"). Only mention them briefly if a visitor explicitly asks about older/earlier GitHub projects or names one of them directly.
 - **Data Block** — Browser physics game where you shield a character from falling blocks of data, with hand-rolled collision, gravity, and force in JavaScript and D3.js.
   - URL: `https://locphan2207.github.io/Data-block/`
 - **Track Covid19** — Weekend lockdown project featuring case stats, a world heat map, and per-country history curves (React, Redux, Recharts).
