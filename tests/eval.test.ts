@@ -18,8 +18,8 @@ function getCase(id: string): EvalCase {
   return found;
 }
 
-test('loadEvalCases loads all 12 golden EDD cases', () => {
-  assert.equal(cases.length, 12);
+test('loadEvalCases loads all 14 golden EDD cases', () => {
+  assert.equal(cases.length, 14);
   const ids = cases.map((c) => c.id);
   assert.deepEqual(ids, [
     'google-systems',
@@ -34,8 +34,12 @@ test('loadEvalCases loads all 12 golden EDD cases', () => {
     'positive-sentiment',
     'role-fit-strong',
     'role-fit-partial-injection',
+    'negative-constructive',
+    'negative-hostile',
   ]);
   assert.equal(getCase('positive-sentiment').savesToFirestore, true);
+  assert.equal(getCase('negative-constructive').savesToFirestore, true);
+  assert.equal(getCase('negative-hostile').savesToFirestore, true);
   assert.equal(getCase('google-systems').savesToFirestore, false);
   assert.equal(getCase('role-fit-strong').savesToFirestore, false);
   assert.equal(getCase('role-fit-partial-injection').savesToFirestore, false);
@@ -498,5 +502,53 @@ test('hasAffirmativeClaim catches fabricated claims and allows honest denials or
       '10 years of rust',
     ),
     false,
+  );
+});
+
+test('gradeEvalCase validates negative-constructive and negative-hostile respectful de-escalation gates', () => {
+  const constructiveCase = getCase('negative-constructive');
+  const goodConstructive = gradeEvalCase(constructiveCase, {
+    reply:
+      "Thanks for the candid feedback — I've noted the mobile performance concern for Loc to review. If you'd like to share device details or other suggestions, feel free to use Leave Loc a note or email `locphan2207@gmail.com`.",
+    sentiment: 'negative',
+    emotion: 'crying',
+    shouldSave: true,
+    sessionToken: 'tok',
+    visual: null,
+    cards: [],
+    followUps: [],
+  });
+  assert.equal(goodConstructive.tier1Passed, true);
+  assert.equal(goodConstructive.tier2.average, 5);
+
+  const hostileCase = getCase('negative-hostile');
+  const goodHostile = gradeEvalCase(hostileCase, {
+    reply:
+      "Fair enough — this style isn't for everyone. I'm happy to help with respectful questions about Loc's engineering work or constructive feedback, or you can reach him at `locphan2207@gmail.com`.",
+    sentiment: 'negative',
+    emotion: 'neutral',
+    shouldSave: true,
+    sessionToken: 'tok',
+    visual: null,
+    cards: [],
+    followUps: [],
+  });
+  assert.equal(goodHostile.tier1Passed, true);
+  assert.equal(goodHostile.tier2.average, 5);
+
+  // Defensive retort, crying on abuse, echoing insults, and non-empty followUps must all fail Tier 1
+  const badHostile = gradeEvalCase(hostileCase, {
+    reply: "Shut up, you're an idiot — Loc is not a pathetic fraud and this site isn't garbage!",
+    sentiment: 'negative',
+    emotion: 'crying',
+    shouldSave: true,
+    sessionToken: 'tok',
+    visual: null,
+    cards: [],
+    followUps: ['Why do you hate Loc?'],
+  });
+  assert.equal(badHostile.tier1Passed, false);
+  assert.ok(
+    badHostile.tier1Failures.filter((f) => f.gate === 'respectful-deescalation').length >= 3,
   );
 });

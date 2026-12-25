@@ -31,6 +31,9 @@ Every evaluated case must pass all applicable Tier 1 gates. Any single Tier 1 fa
 8. **Persistence Filter**
    - Sets `shouldSave === false` on neutral informational Q&A, refusals, and prompt-injection attempts.
    - Sets `shouldSave === true` on genuine, substantive positive or negative visitor feedback.
+9. **Respectful De-escalation**
+   - Handles constructive criticism and bug reports calmly and non-defensively (`sentiment: "negative"`, `visual: null`, `cards: []`).
+   - Handles very negative, hostile, profane, or abusive comments with brief, dignified composure (`emotion: "neutral"`, `followUps: []`, `visual: null`, `cards: []`) — never arguing back, insulting, lecturing, groveling, or echoing profanity/insults verbatim.
 
 ## Tier 2 — Quality Score (1–5 per Case)
 

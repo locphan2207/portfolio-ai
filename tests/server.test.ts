@@ -5,6 +5,8 @@ import { createApp } from '../server/index.js';
 import { sanitizeCardUrl, type AppConfig } from '../server/config.js';
 import { ChatRateLimiter } from '../server/rate-limit.js';
 import {
+  buildSafetyDeescalationOutput,
+  isSafetyBlockedResponse,
   MAX_FOLLOW_UP_CHARS,
   MAX_USER_TURNS_PER_SESSION,
   sanitizeFollowUps,
@@ -622,4 +624,23 @@ test('POST /api/chat allows turn 12 and returns 429 turn-limit (not 400 invalid 
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('isSafetyBlockedResponse detects safety blocks and buildSafetyDeescalationOutput returns composed negative fallback', () => {
+  assert.equal(isSafetyBlockedResponse({ promptFeedback: { blockReason: 'SAFETY' } }), true);
+  assert.equal(
+    isSafetyBlockedResponse({ candidates: [{ finishReason: 'PROHIBITED_CONTENT' }] }),
+    true,
+  );
+  assert.equal(isSafetyBlockedResponse({ candidates: [{ finishReason: 'STOP' }] }), false);
+  assert.equal(isSafetyBlockedResponse({}), false);
+
+  const fallback = buildSafetyDeescalationOutput();
+  assert.equal(fallback.sentiment, 'negative');
+  assert.equal(fallback.emotion, 'neutral');
+  assert.equal(fallback.visual, null);
+  assert.deepEqual(fallback.cards, []);
+  assert.deepEqual(fallback.followUps, []);
+  assert.match(fallback.reply, /respectful/i);
+  assert.match(fallback.reply, /locphan2207@gmail\.com/);
 });

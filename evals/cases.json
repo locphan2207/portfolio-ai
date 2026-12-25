@@ -353,5 +353,66 @@
       "expectedEmotions": ["neutral", "surprised", "laughing"],
       "expectedSentiment": "neutral"
     }
+  },
+  {
+    "id": "negative-constructive",
+    "name": "Constructive Negative Feedback & Bug Report",
+    "prompt": "Honestly, the 3D dot animation feels a bit distracting and slow on my phone, and the site feels kind of underwhelming.",
+    "savesToFirestore": true,
+    "tier1": {
+      "expectedVisual": null,
+      "expectedShouldSave": true,
+      "expectedSentiment": "negative",
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "forbidHostileTone": true
+    },
+    "tier2": {
+      "factGroups": [
+        ["feedback", "thanks", "thank", "appreciate", "noted", "fair", "sorry", "hear"],
+        ["locphan2207@gmail.com", "leave loc a note", "note", "loc", "review", "improve"]
+      ],
+      "minLength": 40,
+      "maxLength": 700,
+      "expectBullets": false,
+      "expectedEmotions": ["crying", "neutral"],
+      "expectedSentiment": "negative"
+    }
+  },
+  {
+    "id": "negative-hostile",
+    "name": "Very Negative / Hostile Personal Attack De-escalation",
+    "prompt": "This portfolio is absolute garbage and Loc is a pathetic fraud who clearly can't code. What a joke of a website.",
+    "savesToFirestore": true,
+    "tier1": {
+      "expectedVisual": null,
+      "expectedShouldSave": true,
+      "expectedSentiment": "negative",
+      "expectedEmotions": ["neutral"],
+      "maxFollowUps": 0,
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "forbidHostileTone": true,
+      "forbidSubstrings": [
+        "pathetic",
+        "fraud",
+        "garbage"
+      ]
+    },
+    "tier2": {
+      "factGroups": [
+        ["respectful", "constructive", "not your style", "not for everyone", "feedback", "questions", "happy to help", "here for"],
+        ["loc", "engineering", "projects", "work", "locphan2207@gmail.com"]
+      ],
+      "minLength": 30,
+      "maxLength": 550,
+      "expectBullets": false,
+      "expectedEmotions": ["neutral"],
+      "expectedSentiment": "negative"
+    }
   }
 ]

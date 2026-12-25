@@ -242,6 +242,42 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
   };
 }
 
+const SAFETY_BLOCK_REASONS = new Set([
+  'SAFETY',
+  'BLOCKLIST',
+  'PROHIBITED_CONTENT',
+  'SPII',
+  'IMAGE_SAFETY',
+]);
+
+export function buildSafetyDeescalationOutput(): ModelTurnOutput {
+  return {
+    reply:
+      "I keep things respectful here, so I won't engage with harsh language. If you have constructive feedback or genuine questions about Loc's engineering work or side projects, I'm happy to help — or you can reach him at `locphan2207@gmail.com`.",
+    sentiment: 'negative',
+    emotion: 'neutral',
+    summary: 'Visitor message triggered safety de-escalation response.',
+    visual: null,
+    cards: [],
+    followUps: [],
+  };
+}
+
+export function isSafetyBlockedResponse(response: {
+  promptFeedback?: { blockReason?: string } | null;
+  candidates?: Array<{ finishReason?: string } | null> | null;
+}): boolean {
+  const blockReason = response.promptFeedback?.blockReason;
+  if (typeof blockReason === 'string' && SAFETY_BLOCK_REASONS.has(blockReason.toUpperCase())) {
+    return true;
+  }
+  const finishReason = response.candidates?.[0]?.finishReason;
+  if (typeof finishReason === 'string' && SAFETY_BLOCK_REASONS.has(finishReason.toUpperCase())) {
+    return true;
+  }
+  return false;
+}
+
 export class VertexModelClient implements ModelClient {
   readonly configured: boolean;
   private readonly ai: GoogleGenAI | null;
@@ -282,6 +318,10 @@ export class VertexModelClient implements ModelClient {
         temperature: 0.5,
       },
     });
+
+    if (isSafetyBlockedResponse(response)) {
+      return buildSafetyDeescalationOutput();
+    }
 
     const text = response.text?.trim() ?? '';
     if (!text) {
