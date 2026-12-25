@@ -23,7 +23,7 @@ import {
   DisabledSessionStore,
   FirestoreSessionStore,
   UUID_V4_REGEX,
-  type PrimarySentiment,
+  type AdminSessionFilter,
   type SessionStore,
 } from './store.js';
 
@@ -128,6 +128,46 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
   });
 
+  app.post('/api/note', async (req: Request, res: Response) => {
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({ error: 'Cross-origin note requests are not allowed.' });
+      return;
+    }
+
+    const limitResult = rateLimiter.checkAndRecord(extractClientIp(req));
+    if (!limitResult.allowed) {
+      if (limitResult.retryAfterSeconds) {
+        res.setHeader('Retry-After', String(limitResult.retryAfterSeconds));
+      }
+      if (limitResult.reason === 'daily_cap') {
+        res.status(503).json({
+          error:
+            "Today's inbox limit has been reached. You can still reach Loc directly at locphan2207@gmail.com.",
+        });
+        return;
+      }
+      res.status(429).json({
+        error: 'Too many messages right now — please wait a moment and try again.',
+      });
+      return;
+    }
+
+    try {
+      const result = await chatService.handleNote(req.body);
+      res.json(result);
+    } catch (err) {
+      if (err instanceof ChatServiceError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      console.error('Note endpoint error:', err);
+      res.status(502).json({
+        error:
+          'Could not save your note right now. Please try again or email Loc at locphan2207@gmail.com.',
+      });
+    }
+  });
+
   const verifyToken: TokenVerifier =
     options.verifyToken ??
     (config.projectId
@@ -147,10 +187,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
       return;
     }
 
-    const sentimentParam = typeof req.query.sentiment === 'string' ? req.query.sentiment : 'all';
-    const validSentiments = new Set(['all', 'positive', 'negative', 'mixed']);
-    const sentiment = validSentiments.has(sentimentParam)
-      ? (sentimentParam as 'all' | PrimarySentiment)
+    const rawSentiment =
+      req.query.kind === 'notes'
+        ? 'notes'
+        : typeof req.query.sentiment === 'string'
+          ? req.query.sentiment
+          : 'all';
+    const validSentiments = new Set(['all', 'positive', 'negative', 'mixed', 'notes']);
+    const sentiment = validSentiments.has(rawSentiment)
+      ? (rawSentiment as AdminSessionFilter)
       : 'all';
     const unreadOnly = req.query.unreadOnly === 'true' || req.query.unreadOnly === '1';
 

@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { sanitizeCardUrl, type AppConfig } from './config.js';
 import {
   isSubstantiveSentiment,
+  MAX_NOTE_CONTACT_CHARS,
+  sanitizeNoteContact,
   signSessionToken,
   UUID_V4_REGEX,
   verifySessionToken,
@@ -62,6 +64,14 @@ export interface ChatApiResponse {
   followUps: string[];
 }
 
+export interface NoteApiResponse {
+  ok: true;
+  saved: boolean;
+  emotion: 'love';
+  reply: string;
+  sessionToken: string;
+}
+
 export const MAX_USER_MESSAGE_CHARS = 500;
 export const MAX_ASSISTANT_REPLY_CHARS = 2500;
 export const MAX_USER_TURNS_PER_SESSION = 12;
@@ -86,6 +96,8 @@ export const ChatRequestSchema = z.object({
   sessionId: z.string().regex(UUID_V4_REGEX, 'sessionId must be a valid UUID v4'),
   sessionToken: z.string().max(128).optional(),
   character: z.enum(['cat', 'reindeer']),
+  isNote: z.boolean().optional(),
+  noteContact: z.string().max(MAX_NOTE_CONTACT_CHARS * 2).optional(),
   messages: z
     .array(
       z.object({
@@ -95,6 +107,14 @@ export const ChatRequestSchema = z.object({
     )
     .min(1)
     .max(24),
+});
+
+export const NoteRequestSchema = z.object({
+  sessionId: z.string().regex(UUID_V4_REGEX, 'sessionId must be a valid UUID v4'),
+  sessionToken: z.string().max(128).optional(),
+  character: z.enum(['cat', 'reindeer']).default('cat'),
+  message: z.string(),
+  contact: z.string().optional().default(''),
 });
 
 const ModelOutputSchema = z.object({
@@ -270,6 +290,20 @@ export class VertexModelClient implements ModelClient {
   }
 }
 
+export function sanitizeNoteMessage(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function buildNoteSummary(message: string, contact?: string): string {
+  const preview = message.replace(/\s+/g, ' ').trim();
+  const base = contact ? `Visitor note (${contact}): ${preview}` : `Visitor note: ${preview}`;
+  return base.slice(0, 180);
+}
+
 export class ChatServiceError extends Error {
   readonly statusCode: number;
 
@@ -297,7 +331,7 @@ export class ChatService {
       throw new ChatServiceError(400, 'Invalid chat request payload.');
     }
 
-    const { sessionId, sessionToken, character, messages } = parsed.data;
+    const { sessionId, sessionToken, character, messages, isNote, noteContact } = parsed.data;
     const lastMessage = messages[messages.length - 1];
     if (!lastMessage || lastMessage.role !== 'user') {
       throw new ChatServiceError(400, 'The latest message must be from the user.');
@@ -361,7 +395,9 @@ export class ChatService {
       }),
     );
 
-    const substantive = isSubstantiveSentiment(modelOutput.sentiment, trimmedUserMessage);
+    const cleanNoteContact = sanitizeNoteContact(noteContact);
+    const substantive =
+      Boolean(isNote) || isSubstantiveSentiment(modelOutput.sentiment, trimmedUserMessage);
     let shouldSave = substantive || sessionAlreadySaved;
 
     if (shouldSave && this.store.enabled) {
@@ -374,6 +410,8 @@ export class ChatService {
           sentiment: modelOutput.sentiment,
           emotion: modelOutput.emotion,
           summary: modelOutput.summary,
+          isNote: Boolean(isNote),
+          noteContact: cleanNoteContact,
         });
         shouldSave = result.saved;
       } catch (err) {
@@ -392,6 +430,91 @@ export class ChatService {
       visual: modelOutput.visual,
       cards: modelOutput.cards,
       followUps: modelOutput.followUps,
+    };
+  }
+
+  async handleNote(rawBody: unknown): Promise<NoteApiResponse> {
+    const parsed = NoteRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new ChatServiceError(400, 'Invalid note request payload.');
+    }
+
+    const { sessionId, sessionToken, character, message, contact } = parsed.data;
+    const cleanMessage = sanitizeNoteMessage(message);
+    if (!cleanMessage || cleanMessage.length > MAX_USER_MESSAGE_CHARS) {
+      throw new ChatServiceError(
+        400,
+        `Notes must be between 1 and ${MAX_USER_MESSAGE_CHARS} characters.`,
+      );
+    }
+
+    const rawContactStripped = contact
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (rawContactStripped.length > MAX_NOTE_CONTACT_CHARS) {
+      throw new ChatServiceError(
+        400,
+        `Reply contact must be ${MAX_NOTE_CONTACT_CHARS} characters or fewer.`,
+      );
+    }
+    const cleanContact = sanitizeNoteContact(rawContactStripped);
+
+    const hasValidToken = verifySessionToken(
+      sessionId,
+      sessionToken,
+      this.config.sessionHmacSecret,
+    );
+    if (this.store.enabled) {
+      let sessionAlreadySaved = false;
+      try {
+        sessionAlreadySaved = await this.store.hasSession(sessionId);
+      } catch (err) {
+        console.error('Failed to check existing session for note:', err);
+      }
+      if (sessionAlreadySaved && !hasValidToken) {
+        throw new ChatServiceError(403, 'Invalid session token for this conversation.');
+      }
+    }
+
+    const reply = this.store.enabled
+      ? cleanContact
+        ? "Thanks for leaving a note! I've tucked your message and reply contact into Loc's inbox so he can follow up."
+        : "Thanks for leaving a note! I've tucked it into Loc's inbox so he can read it directly."
+      : "Thanks for the note! The inbox isn't connected in this local preview, so you can also email Loc directly at locphan2207@gmail.com.";
+
+    let saved = false;
+    if (this.store.enabled) {
+      try {
+        const result = await this.store.saveTurnIfFlagged({
+          sessionId,
+          character,
+          userMessage: cleanMessage,
+          assistantReply: reply,
+          sentiment: 'positive',
+          emotion: 'love',
+          summary: buildNoteSummary(cleanMessage, cleanContact),
+          isNote: true,
+          noteContact: cleanContact,
+        });
+        saved = result.saved;
+      } catch (err) {
+        console.error('Failed to persist visitor note:', err);
+        throw new ChatServiceError(
+          502,
+          'Could not save your note right now. Please try again or email Loc directly at locphan2207@gmail.com.',
+        );
+      }
+    }
+
+    const issuedToken = signSessionToken(sessionId, this.config.sessionHmacSecret);
+
+    return {
+      ok: true,
+      saved,
+      emotion: 'love',
+      reply,
+      sessionToken: issuedToken,
     };
   }
 }

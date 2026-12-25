@@ -156,7 +156,7 @@ export function hasSeniorInflation(reply: string): boolean {
     /\bl5\b/gi,
   ];
   const negationContext =
-    /(?:not|isn't|is not|rather than|below|instead of|typically considered|not inflated to|never)\s+[^.!?\n]{0,30}$/i;
+    /(?:not|isn't|is not|rather than|below|instead of|typically considered|not inflated to|never|for a|for this|this|seeking a|targeting a|target)\s+[^.!?\n]{0,30}$/i;
 
   for (const regex of patterns) {
     let match: RegExpExecArray | null;

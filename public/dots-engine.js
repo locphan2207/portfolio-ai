@@ -1318,6 +1318,19 @@
           requestAnimationFrame(render);
         }
       },
+      enterChatMode: (emotion) => {
+        clearErrorRecovery();
+        isChatting = true;
+        isThinkingState = false;
+        isTypingLocked = false;
+        autoShowsChar = true;
+        if (emotion) {
+          activeEmo = normalizeEmotion(emotion);
+        }
+        onStateChange(getSnapshot());
+        measureDotWindow();
+        if (reduceMotion) requestAnimationFrame(render);
+      },
       setEmotion: (emotion) => {
         if (isThinkingState) return;
         const nextEmo = normalizeEmotion(emotion);

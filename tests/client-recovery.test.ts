@@ -230,6 +230,7 @@ interface HarnessOptions {
   href?: string;
   timeoutMs?: number;
   onLine?: boolean;
+  includeNoteChip?: boolean;
   clipboardWriteText?: ((text: string) => Promise<void>) | null;
   execCommandImpl?: (cmd: string) => boolean;
   fetchImpl: (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
@@ -258,18 +259,30 @@ function createClientHarness(options: HarnessOptions) {
   const copyBriefStatus = new FakeElement('span', 'copyBriefStatus');
   const starterChipsEl = new FakeElement('div', 'starterChips');
   starterChipsEl.className = 'chips';
-  const initialStarters = [
-    { label: 'Google systems', q: 'What does Loc build at Google?' },
-    { label: 'Side projects', q: "Show me Loc's side projects." },
-    { label: 'Work at Smarkets', q: 'What did Loc build at Smarkets?' },
-    { label: 'Get in touch', q: 'How can I contact Loc?' },
-  ];
+  const initialStarters: Array<{ label: string; q?: string; action?: string }> = options.includeNoteChip
+    ? [
+        { label: 'Google systems', q: 'What does Loc build at Google?' },
+        { label: 'Side projects', q: "Show me Loc's side projects." },
+        { label: 'Role fit check', q: "I'd like to check Loc's fit for a role. What should I share?" },
+        { label: 'Leave Loc a note', action: 'leave-note' },
+      ]
+    : [
+        { label: 'Google systems', q: 'What does Loc build at Google?' },
+        { label: 'Side projects', q: "Show me Loc's side projects." },
+        { label: 'Work at Smarkets', q: 'What did Loc build at Smarkets?' },
+        { label: 'Get in touch', q: 'How can I contact Loc?' },
+      ];
   for (const s of initialStarters) {
     const chip = new FakeElement('button');
     chip.type = 'button';
-    chip.className = 'chip';
-    chip.setAttribute('data-q', s.q);
-    chip.dataset.q = s.q;
+    chip.className = s.action === 'leave-note' ? 'chip chip--note' : 'chip';
+    if (s.action) {
+      chip.setAttribute('data-action', s.action);
+      chip.dataset.action = s.action;
+    } else if (s.q) {
+      chip.setAttribute('data-q', s.q);
+      chip.dataset.q = s.q;
+    }
     chip.textContent = s.label;
     starterChipsEl.appendChild(chip);
   }
@@ -383,6 +396,13 @@ function createClientHarness(options: HarnessOptions) {
           thinking = false;
           emotion = 'error';
           engineCalls.push({ method: 'triggerError', args: [] });
+          onStateChange(getSnapshot());
+        },
+        enterChatMode: (emo?: string) => {
+          isChatting = true;
+          thinking = false;
+          if (emo) emotion = emo;
+          engineCalls.push({ method: 'enterChatMode', args: [emo] });
           onStateChange(getSnapshot());
         },
         setEmotion: (emo: string) => {
@@ -1110,6 +1130,101 @@ test('Copy brief stays hidden before first AI reply, copies via clipboard or tex
   assert.equal(harness.copyBriefBtn.hidden, true);
   assert.equal(harness.copyBriefLabel.textContent, 'Copy brief');
   assert.equal(harness.copyBriefBtn.classList.contains('is-copied'), false);
+});
+
+test('Leave Loc a note opens inline note card, validates, submits to POST /api/note, triggers love emotion, and handles errors', async () => {
+  const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+  let attempt = 0;
+
+  const harness = createClientHarness({
+    includeNoteChip: true,
+    fetchImpl: async (url, init) => {
+      attempt += 1;
+      requests.push({
+        url,
+        body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+      });
+
+      if (attempt === 1) {
+        return {
+          ok: false,
+          status: 429,
+          json: async () => ({
+            error: 'Too many messages right now — please wait a moment and try again.',
+          }),
+        };
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          saved: true,
+          emotion: 'love',
+          reply: "Thanks for leaving a note! I've tucked your message and reply contact into Loc's inbox.",
+          sessionToken: 'note-tok-456',
+        }),
+      };
+    },
+  });
+
+  const noteChip = harness.starterChipsEl
+    .findAll((el) => el.getAttribute('data-action') === 'leave-note')[0];
+  assert.ok(noteChip);
+
+  // Clicking Leave Loc a note opens the inline note card in .messages and activates chat layout
+  noteChip.click();
+  assert.ok(harness.engineCalls.some((c) => c.method === 'enterChatMode'));
+  assert.equal(harness.body.className.includes('is-chatting'), true);
+
+  const noteForms = harness.messages.findAll((el) => el.tagName === 'FORM' && el.classList.contains('note-card'));
+  assert.equal(noteForms.length, 1);
+  const noteForm = noteForms[0]!;
+  const textarea = noteForm.findAll((el) => el.classList.contains('note-card__textarea'))[0]!;
+  const contactInput = noteForm.findAll((el) => el.classList.contains('note-card__contact'))[0]!;
+  const errorEl = noteForm.findAll((el) => el.classList.contains('note-card__error'))[0]!;
+
+  // Submitting empty note shows inline error without calling fetch
+  noteForm.dispatch('submit', { preventDefault() {} });
+  await flushAsync(20);
+  assert.equal(requests.length, 0);
+  assert.equal(errorEl.hidden, false);
+
+  // Fill message + contact; first attempt hits 429 and preserves user's draft
+  textarea.value = 'Hi Loc! Loved the 6,600-dot reindeer.';
+  contactInput.value = 'recruiter@example.com';
+  noteForm.dispatch('submit', { preventDefault() {} });
+  await flushAsync(40);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]?.url, '/api/note');
+  assert.equal(errorEl.hidden, false);
+  assert.match(errorEl.textContent, /too many messages/i);
+  assert.equal(textarea.value, 'Hi Loc! Loved the 6,600-dot reindeer.');
+
+  // Second submit succeeds -> triggers 'love' emotion and renders confirmation card
+  noteForm.dispatch('submit', { preventDefault() {} });
+  await flushAsync(40);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1]?.url, '/api/note');
+  assert.equal(requests[1]?.body.message, 'Hi Loc! Loved the 6,600-dot reindeer.');
+  assert.equal(requests[1]?.body.contact, 'recruiter@example.com');
+  assert.ok(
+    harness.engineCalls.some((c) => c.method === 'setEmotion' && c.args[0] === 'love'),
+  );
+
+  const sentCards = harness.messages.findAll((el) => el.classList.contains('note-card--sent'));
+  assert.equal(sentCards.length, 1);
+  assert.match(sentCards[0]?.textContent ?? '', /Note sent to Loc/);
+  assert.match(sentCards[0]?.textContent ?? '', /recruiter@example\.com/);
+});
+
+test('public/admin.html includes Notes filter button and renders noteContact without innerHTML', () => {
+  const adminHtml = fs.readFileSync(path.resolve(process.cwd(), 'public', 'admin.html'), 'utf8');
+  assert.match(adminHtml, /data-sentiment="notes"/);
+  assert.match(adminHtml, /badge--note/);
+  assert.match(adminHtml, /createTextNode\(s\.noteContact\.trim\(\)\)/);
+  assert.equal(/innerHTML\s*=\s*(?!['"]['"])\S/.test(adminHtml), false);
 });
 
 

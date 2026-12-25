@@ -6,7 +6,11 @@ export type CharacterId = 'cat' | 'reindeer';
 export type Sentiment = 'positive' | 'negative' | 'neutral';
 export type SavedSentiment = 'positive' | 'negative';
 export type PrimarySentiment = 'positive' | 'negative' | 'mixed';
+export type SessionKind = 'sentiment' | 'note';
+export type AdminSessionFilter = 'all' | PrimarySentiment | 'notes';
 export type Emotion = 'neutral' | 'love' | 'laughing' | 'excited' | 'surprised' | 'crying' | 'sleepy';
+
+export const MAX_NOTE_CONTACT_CHARS = 160;
 
 export interface StoredMessage {
   role: 'user' | 'assistant';
@@ -23,6 +27,9 @@ export interface StoredSession {
   updatedAt: string;
   sentiments: SavedSentiment[];
   primarySentiment: PrimarySentiment;
+  kind?: SessionKind;
+  isNote?: boolean;
+  noteContact?: string;
   summary: string;
   messageCount: number;
   messages: StoredMessage[];
@@ -37,11 +44,13 @@ export interface SaveTurnInput {
   sentiment: Sentiment;
   emotion: Emotion;
   summary: string;
+  isNote?: boolean;
+  noteContact?: string;
   nowIso?: string;
 }
 
 export interface ListSessionsQuery {
-  sentiment?: 'all' | PrimarySentiment;
+  sentiment?: AdminSessionFilter;
   unreadOnly?: boolean;
   limit?: number;
 }
@@ -93,6 +102,34 @@ export function isTrivialGreeting(text: string): boolean {
 export function isSubstantiveSentiment(sentiment: Sentiment, userMessage: string): sentiment is SavedSentiment {
   if (sentiment !== 'positive' && sentiment !== 'negative') return false;
   return !isTrivialGreeting(userMessage);
+}
+
+export function sanitizeNoteContact(raw: string | undefined): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_NOTE_CONTACT_CHARS)
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function isNoteSession(item: Pick<StoredSession, 'kind' | 'isNote'>): boolean {
+  return item.isNote === true || item.kind === 'note';
+}
+
+export function matchesSessionFilter(item: StoredSession, query: ListSessionsQuery): boolean {
+  if (query.unreadOnly && item.read) return false;
+  if (query.sentiment && query.sentiment !== 'all') {
+    if (query.sentiment === 'notes') {
+      return isNoteSession(item);
+    }
+    if (item.primarySentiment !== query.sentiment) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function computePrimarySentiment(sentiments: SavedSentiment[]): PrimarySentiment {
@@ -147,7 +184,8 @@ export class FirestoreSessionStore implements SessionStore {
     const snap = await ref.get();
     const existing = snap.exists ? (snap.data() as StoredSession) : null;
 
-    const substantive = isSubstantiveSentiment(input.sentiment, input.userMessage);
+    const isNote = Boolean(input.isNote);
+    const substantive = isNote || isSubstantiveSentiment(input.sentiment, input.userMessage);
     if (!existing && !substantive) {
       return { saved: false, capped: false };
     }
@@ -158,6 +196,8 @@ export class FirestoreSessionStore implements SessionStore {
 
     if (isSubstantiveSentiment(input.sentiment, input.userMessage) && nextSentiments.length < MAX_STORED_MESSAGES) {
       nextSentiments.push(input.sentiment);
+    } else if (isNote && nextSentiments.length === 0) {
+      nextSentiments.push('positive');
     }
 
     const appended: StoredMessage[] = [
@@ -182,6 +222,10 @@ export class FirestoreSessionStore implements SessionStore {
       nextMessages.push(...appended);
     }
 
+    const mergedIsNote = Boolean(existing?.isNote || existing?.kind === 'note' || isNote);
+    const resolvedContact =
+      sanitizeNoteContact(input.noteContact) ?? sanitizeNoteContact(existing?.noteContact);
+
     const doc: StoredSession = {
       sessionId: input.sessionId,
       character: existing?.character ?? input.character,
@@ -191,7 +235,10 @@ export class FirestoreSessionStore implements SessionStore {
       primarySentiment: computePrimarySentiment(
         nextSentiments.length > 0 ? nextSentiments : ['positive'],
       ),
-      summary: (input.summary || existing?.summary || 'Visitor feedback session').slice(0, 240),
+      kind: mergedIsNote ? 'note' : 'sentiment',
+      isNote: mergedIsNote,
+      ...(resolvedContact ? { noteContact: resolvedContact } : {}),
+      summary: (input.summary || existing?.summary || (mergedIsNote ? 'Visitor note for Loc' : 'Visitor feedback session')).slice(0, 240),
       messageCount: nextMessages.length,
       messages: nextMessages,
       read: existing ? existing.read : false,
@@ -215,13 +262,7 @@ export class FirestoreSessionStore implements SessionStore {
       .get();
 
     const items = snap.docs.map((d) => d.data() as StoredSession);
-    return items.filter((item) => {
-      if (query.unreadOnly && item.read) return false;
-      if (query.sentiment && query.sentiment !== 'all' && item.primarySentiment !== query.sentiment) {
-        return false;
-      }
-      return true;
-    });
+    return items.filter((item) => matchesSessionFilter(item, query));
   }
 
   async updateReadStatus(sessionId: string, read: boolean): Promise<boolean> {
