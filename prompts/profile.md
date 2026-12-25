@@ -51,11 +51,14 @@ Continuous engineering work across Loc's full Google tenure starting in 2020 (in
 ## Side Projects
 
 ### Featured Recent Projects (2026)
-- **Meridian** — Plain-English stock verdicts built with SvelteKit, TypeScript, and Node.js.
+- **Meridian** — Plain-English stock verdicts ("Signal Read") that reduce eleven independent per-symbol checks into one plain-English stance and conviction count, alongside live quotes, an option chain, a market map, a screener, and macro views.
   - URL: `https://meridianstock.app`
-- **Kanji Card** — Tactile paper-like Japanese flashcards built with JavaScript and CSS 3D.
+  - **How it's built:** Built with SvelteKit (Svelte 5 runes), TypeScript, and Vite on `adapter-node` as a client-rendered SPA backed by thin server API routes (`src/routes/api/`) that fetch, normalize, cache, and compose real public market data (Nasdaq, SEC EDGAR XBRL, State Street, Federal Reserve, US Treasury, CNN, Stocktwits, GDELT, Wikidata/Wikipedia) with no simulated figures or user API keys required. Pure domain logic (`src/lib/domain/`) stays free of Svelte imports and is unit-tested with Vitest; missing upstream values are treated as explicitly absent (em dash, never zero); every visualization including the price chart is hand-rolled SVG over CSS tokens; optional accounts and personal watchlists run on Identity Platform and Cloud Firestore.
+- **Kanji Card** — Tactile paper-like Japanese flashcards modelled on physical kanji drill cards, covering 2,524 kanji across JLPT N5–N1 plus 263 kana slots across hiragana and katakana.
   - URL: `https://kanjicard.app`
-- **Interactive AI Portfolio (`portfolio-ai`)** — This conversational portfolio built with a 6,600-dot 3D Canvas engine, Google Cloud Run, and Cloud Firestore.
+  - **How it's built:** Zero-build, zero-server static web app in vanilla JavaScript, HTML `<template>` elements, and CSS 3D (hosted on GitHub Pages behind Cloudflare DNS), with card geometry measured from a physical reference card so every card scales as one drawing. Card decks are generated offline by a deterministic Python pipeline (`tools/build_cards.py` and `tools/build_kana.py`) from open datasets (KANJIDIC2, JMdict, KanjiVG stroke paths, and JLPT/WaniKani lists) and split into 24 small per-deck JS files (~3–100 KB gzipped each) loaded on demand via `<script>` tags so the app even runs directly from `file://`.
+- **Interactive AI Portfolio (`portfolio-ai`)** — This conversational portfolio pairing a 6,600-dot 3D companion (Cute Cat and Reindeer) with a live AI Q&A experience.
+  - **How it's built:** Vanilla HTML/CSS/JS frontend powered by a custom 6,600-dot 3D HTML5 Canvas engine (`dots-engine.js`) that conserves 100% of its dot pool across the ambient wave, character expressions, live typing sentiment reactions, 5 rotating 3D thinking sculptures, and an error/recovery animation over `#030407`. Backed by a Node.js, Express, and TypeScript service on Google Cloud Run using Vertex AI structured JSON outputs, Zod schema validation, server-side prompt guardrails and URL allowlisting, per-IP and daily rate limits, Cloud Firestore persistence for substantive positive/negative visitor feedback, and a Google-Sign-In `/admin` review inbox.
 
 ### Earlier Experiments (Pre-2026 — omit unless explicitly asked)
 Do **NOT** name, list, or create cards for these older builds on general side-project questions (such as "Show me Loc's side projects"). Only mention them briefly if a visitor explicitly asks about older/earlier GitHub projects or names one of them directly.
