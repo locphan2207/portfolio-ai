@@ -30,6 +30,9 @@ interface ClientHelpers {
     isTimeout: boolean;
     isOffline: boolean;
   }): { kind: string; kicker: string; message: string };
+  hasCompletedAssistantReply(messages: Array<{ role: string; content: string }>): boolean;
+  buildRecruiterBrief(messages: Array<{ role: string; content: string }>): string;
+  copyTextToClipboard(text: string): Promise<boolean>;
 }
 
 class FakeClassList {
@@ -109,6 +112,7 @@ class FakeElement extends FakeNode {
   target = '';
   rel = '';
   type = '';
+  style: Record<string, string> = {};
   private _classList = new FakeClassList();
 
   constructor(tagName: string, id = '') {
@@ -151,6 +155,9 @@ class FakeElement extends FakeNode {
 
   setAttribute(name: string, value: string) {
     this.attributes.set(name, String(value));
+    if (name === 'class') {
+      this._classList = new FakeClassList(String(value));
+    }
   }
 
   getAttribute(name: string) {
@@ -175,6 +182,16 @@ class FakeElement extends FakeNode {
   }
 
   focus() {}
+
+  select() {}
+
+  querySelector(selector: string): FakeElement | null {
+    if (selector.startsWith('.')) {
+      const cls = selector.slice(1);
+      return this.findAll((el) => el.classList.contains(cls))[0] ?? null;
+    }
+    return null;
+  }
 
   findAll(predicate: (el: FakeElement) => boolean): FakeElement[] {
     const results: FakeElement[] = [];
@@ -213,6 +230,8 @@ interface HarnessOptions {
   href?: string;
   timeoutMs?: number;
   onLine?: boolean;
+  clipboardWriteText?: ((text: string) => Promise<void>) | null;
+  execCommandImpl?: (cmd: string) => boolean;
   fetchImpl: (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 }
 
@@ -230,6 +249,13 @@ function createClientHarness(options: HarnessOptions) {
   const messages = new FakeElement('section', 'messages');
   const sendBtn = new FakeElement('button', 'sendBtn');
   const newChatBtn = new FakeElement('button', 'newChatBtn');
+  const copyBriefBtn = new FakeElement('button', 'copyBriefBtn');
+  copyBriefBtn.hidden = true;
+  const copyBriefLabel = new FakeElement('span');
+  copyBriefLabel.className = 'copy-brief-btn__label';
+  copyBriefLabel.textContent = 'Copy brief';
+  copyBriefBtn.appendChild(copyBriefLabel);
+  const copyBriefStatus = new FakeElement('span', 'copyBriefStatus');
   const starterChipsEl = new FakeElement('div', 'starterChips');
   starterChipsEl.className = 'chips';
   const initialStarters = [
@@ -258,11 +284,14 @@ function createClientHarness(options: HarnessOptions) {
     messages,
     sendBtn,
     newChatBtn,
+    copyBriefBtn,
+    copyBriefStatus,
     starterChips: starterChipsEl,
   };
 
   const replaceStateCalls: string[] = [];
   const engineCalls: Array<{ method: string; args: unknown[] }> = [];
+  const execCommandCalls: Array<{ cmd: string; value: string }> = [];
   let engineInitOptions: Record<string, unknown> | null = null;
   let activeCharacter: 'cat' | 'reindeer' = 'cat';
 
@@ -280,6 +309,11 @@ function createClientHarness(options: HarnessOptions) {
     createElement: (tag: string) => new FakeElement(tag),
     createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
     createTextNode: (text: string) => new FakeNode(3, text),
+    execCommand: (cmd: string) => {
+      const textarea = body.findAll((el) => el.tagName === 'TEXTAREA')[0];
+      execCommandCalls.push({ cmd, value: textarea?.value ?? '' });
+      return options.execCommandImpl ? options.execCommandImpl(cmd) : true;
+    },
   };
 
   const windowListeners = new Map<string, Array<(e: unknown) => void>>();
@@ -367,10 +401,15 @@ function createClientHarness(options: HarnessOptions) {
     },
   };
 
+  const navObj: Record<string, unknown> = { onLine: options.onLine ?? true };
+  if (options.clipboardWriteText) {
+    navObj.clipboard = { writeText: options.clipboardWriteText };
+  }
+
   const ctx = vm.createContext({
     window: win,
     document,
-    navigator: { onLine: options.onLine ?? true },
+    navigator: navObj,
     fetch: options.fetchImpl,
     AbortController,
     URL,
@@ -389,10 +428,14 @@ function createClientHarness(options: HarnessOptions) {
     input,
     messages,
     newChatBtn,
+    copyBriefBtn,
+    copyBriefLabel,
+    copyBriefStatus,
     starterChipsEl,
     body,
     replaceStateCalls,
     engineCalls,
+    execCommandCalls,
     getEngineInitOptions: () => engineInitOptions,
     submitPrompt: (text: string) => {
       input.value = text;
@@ -838,4 +881,235 @@ test('clicking a dynamic follow-up chip submits it immediately and New chat rese
     ['Google systems', 'Side projects', 'Work at Smarkets', 'Get in touch'],
   );
 });
+
+test('career-timeline visual renders 4 milestones, supports node/keyboard clicks, and triggers contextual follow-up', async () => {
+  const sentPrompts: string[] = [];
+  let turn = 0;
+
+  const harness = createClientHarness({
+    fetchImpl: async (_url, init) => {
+      turn += 1;
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      sentPrompts.push(parsed.messages[parsed.messages.length - 1]?.content ?? '');
+
+      if (turn === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here is Loc’s career progression from Smarkets through Google.',
+            emotion: 'excited',
+            cards: [],
+            visual: 'career-timeline',
+            followUps: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply: 'At Smarkets (May 2018–Feb 2020), Loc built a React Native app from 0 to 9,000 users.',
+          emotion: 'excited',
+          cards: [],
+          visual: null,
+          followUps: [],
+        }),
+      };
+    },
+  });
+
+  harness.submitPrompt("Walk me through Loc's career timeline.");
+  await flushAsync(50);
+
+  const figures = harness.messages.findAll(
+    (el) => el.getAttribute('data-visual') === 'career-timeline',
+  );
+  assert.equal(figures.length, 1);
+  const figure = figures[0]!;
+  const nodes = figure.findAll((el) => el.classList.contains('node'));
+  assert.equal(nodes.length, 4);
+  for (const node of nodes) {
+    assert.equal(node.getAttribute('role'), 'button');
+    assert.equal(node.getAttribute('tabindex'), '0');
+  }
+
+  // Click Smarkets milestone node -> updates caption and shows contextual follow-up button
+  const smarketsNode = nodes.find((n) => n.getAttribute('data-node') === 'smarkets');
+  assert.ok(smarketsNode);
+  smarketsNode.click();
+  assert.equal(figure.dataset.activeLayer, 'smarkets');
+  const caption = figure.findAll((el) => el.classList.contains('sysmap__cap'))[0];
+  assert.match(caption?.textContent ?? '', /May 2018–Feb 2020/);
+  assert.match(caption?.textContent ?? '', /9,000 users/);
+
+  // Keyboard Enter activates Enterprise AI milestone
+  const enterpriseNode = nodes.find((n) => n.getAttribute('data-node') === 'enterprise');
+  assert.ok(enterpriseNode);
+  enterpriseNode.dispatch('keydown', { key: 'Enter', preventDefault() {} });
+  assert.equal(figure.dataset.activeLayer, 'enterprise');
+  assert.match(caption?.textContent ?? '', /Two-Tower/i);
+
+  // Switch back to Smarkets and click its contextual follow-up button
+  smarketsNode.click();
+  const followUpBtn = figure.findAll((el) => el.classList.contains('sysmap__followup-btn'))[0];
+  assert.ok(followUpBtn);
+  followUpBtn.click();
+  await flushAsync(50);
+  assert.equal(sentPrompts[1], 'What did Loc build at Smarkets?');
+});
+
+test('ml-serving and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
+  let turn = 0;
+
+  const harness = createClientHarness({
+    fetchImpl: async () => {
+      turn += 1;
+      if (turn === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here is how the real-time ML and LLM recommendation serving pipeline works.',
+            emotion: 'excited',
+            cards: [],
+            visual: 'ml-serving',
+            followUps: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply: 'Here is how portfolio-ai is architected.',
+          emotion: 'excited',
+          cards: [],
+          visual: 'meta-architecture',
+          followUps: [],
+        }),
+      };
+    },
+  });
+
+  harness.submitPrompt('How does the Two-Tower ML recommendation serving pipeline work?');
+  await flushAsync(50);
+
+  const mlFig = harness.messages.findAll((el) => el.getAttribute('data-visual') === 'ml-serving')[0];
+  assert.ok(mlFig);
+  const mlNodes = mlFig.findAll((el) => el.classList.contains('node'));
+  assert.equal(mlNodes.length, 5);
+  const knnNode = mlNodes.find((n) => n.getAttribute('data-node') === 'knn');
+  assert.ok(knnNode);
+  knnNode.click();
+  assert.equal(mlFig.dataset.activeLayer, 'knn');
+  const mlCap = mlFig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
+  assert.match(mlCap?.textContent ?? '', /KNN/i);
+
+  harness.submitPrompt('How is portfolio-ai built?');
+  await flushAsync(50);
+
+  const metaFig = harness.messages.findAll(
+    (el) => el.getAttribute('data-visual') === 'meta-architecture',
+  )[0];
+  assert.ok(metaFig);
+  const metaNodes = metaFig.findAll((el) => el.classList.contains('node'));
+  assert.equal(metaNodes.length, 4);
+
+  const forbiddenModelPattern = /\b(gemini|claude|gpt-?\d|llama|mistral|opus|sonnet|haiku)\b/i;
+  for (const node of metaNodes) {
+    node.click();
+    const metaCap = metaFig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
+    assert.ok((metaCap?.textContent ?? '').length > 20);
+    assert.equal(
+      forbiddenModelPattern.test(metaFig.textContent),
+      false,
+      `meta-architecture must not contain AI model names: ${metaFig.textContent}`,
+    );
+  }
+});
+
+test('buildRecruiterBrief formats grounded Q&A highlights with verified links and zero internal metadata', () => {
+  const helpers = loadHelpersOnly();
+
+  assert.equal(helpers.hasCompletedAssistantReply([]), false);
+  assert.equal(helpers.hasCompletedAssistantReply([{ role: 'user', content: 'Hi' }]), false);
+  assert.equal(helpers.buildRecruiterBrief([{ role: 'user', content: 'Hi' }]), '');
+
+  const brief = helpers.buildRecruiterBrief([
+    { role: 'user', content: 'What does Loc build at Google?' },
+    { role: 'assistant', content: 'Loc is a Software Engineer (L4) working on distributed SQL migrations and ML serving.' },
+    { role: 'user', content: 'Unanswered trailing prompt' },
+  ]);
+
+  assert.match(brief, /^# Loc Phan — Conversation Brief/);
+  assert.match(brief, /1\. \*\*Q:\*\* What does Loc build at Google\?/);
+  assert.match(brief, /Software Engineer \(L4\)/);
+  assert.equal(brief.includes('Unanswered trailing prompt'), false);
+  assert.match(brief, /https:\/\/loc-phan\.com/);
+  assert.match(brief, /locphan2207@gmail\.com/);
+  assert.match(brief, /https:\/\/github\.com\/locphan2207/);
+  assert.match(brief, /https:\/\/linkedin\.com\/in\/tanloc-phan\//);
+  assert.equal(/\b(gemini|claude|gpt-?\d|sessionToken|sessionId)\b/i.test(brief), false);
+});
+
+test('Copy brief stays hidden before first AI reply, copies via clipboard or textarea fallback, and hides on New chat', async () => {
+  let clipboardError = false;
+  const clipboardWrites: string[] = [];
+
+  const harness = createClientHarness({
+    clipboardWriteText: async (text: string) => {
+      if (clipboardError) throw new Error('Clipboard permission denied');
+      clipboardWrites.push(text);
+    },
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        reply: 'Loc builds full-stack and ML infrastructure at Google (L4, 2020–present).',
+        emotion: 'excited',
+        cards: [],
+        visual: null,
+        followUps: [],
+      }),
+    }),
+  });
+
+  // Hidden before any AI reply
+  assert.equal(harness.copyBriefBtn.hidden, true);
+
+  harness.submitPrompt('What does Loc build at Google?');
+  await flushAsync(50);
+
+  // Visible once an AI reply completes
+  assert.equal(harness.copyBriefBtn.hidden, false);
+
+  // Primary navigator.clipboard path
+  harness.copyBriefBtn.click();
+  await flushAsync(20);
+  assert.equal(clipboardWrites.length, 1);
+  assert.match(clipboardWrites[0] ?? '', /What does Loc build at Google\?/);
+  assert.match(clipboardWrites[0] ?? '', /https:\/\/linkedin\.com\/in\/tanloc-phan\//);
+  assert.equal(harness.copyBriefLabel.textContent, 'Copied');
+  assert.equal(harness.copyBriefBtn.classList.contains('is-copied'), true);
+  assert.match(harness.copyBriefStatus.textContent, /copied/i);
+
+  // Fallback textarea + document.execCommand('copy') path when clipboard API rejects
+  clipboardError = true;
+  harness.copyBriefBtn.click();
+  await flushAsync(20);
+  assert.equal(harness.execCommandCalls.length, 1);
+  assert.equal(harness.execCommandCalls[0]?.cmd, 'copy');
+  assert.match(harness.execCommandCalls[0]?.value ?? '', /https:\/\/loc-phan\.com/);
+  assert.equal(harness.body.findAll((el) => el.tagName === 'TEXTAREA').length, 0);
+
+  // New chat hides Copy brief and resets feedback
+  harness.newChatBtn.click();
+  assert.equal(harness.copyBriefBtn.hidden, true);
+  assert.equal(harness.copyBriefLabel.textContent, 'Copy brief');
+  assert.equal(harness.copyBriefBtn.classList.contains('is-copied'), false);
+});
+
 

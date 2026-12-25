@@ -109,8 +109,37 @@ body.emo-sleepy .brand__dot { background: #9fb4ff; box-shadow: 0 0 12px #9fb4ff;
   transition: border-color 180ms ease, color 180ms ease, background 180ms ease;
 }
 .pill-btn:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
+.pill-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #newChatBtn { display: none; }
 body.is-chatting #newChatBtn { display: inline-flex; }
+.copy-brief-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.copy-brief-btn[hidden] { display: none; }
+.copy-brief-btn__icon { flex-shrink: 0; opacity: 0.85; }
+.copy-brief-btn.is-copied {
+  color: #b7ffea;
+  border-color: rgba(86, 227, 190, 0.48);
+  background: rgba(86, 227, 190, 0.14);
+}
+.copy-brief-btn.is-copy-error {
+  color: #ffd5e1;
+  border-color: rgba(255, 107, 147, 0.48);
+  background: rgba(255, 107, 147, 0.14);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 /* ── Main Stage ── */
 .stage {
@@ -539,7 +568,8 @@ a.icard:hover,
   background: rgba(104, 168, 255, 0.18);
   border-color: rgba(104, 168, 255, 0.52);
 }
-.sysmap__pill[data-layer="3"].is-active {
+.sysmap__pill[data-layer="3"].is-active,
+.sysmap-card.mig .sysmap__pill.is-active {
   color: #c8fff0;
   background: rgba(86, 227, 190, 0.16);
   border-color: rgba(86, 227, 190, 0.52);
@@ -729,6 +759,76 @@ a.icard:hover,
 .sysmap-card.mig .sysmap__cap { border-left-color: rgba(86, 227, 190, 0.7); }
 .sysmap-card.is-alert .sysmap__cap { border-left-color: rgba(255, 107, 147, 0.72); }
 .sysmap__cap strong { color: #f2f6ff; font-weight: 560; }
+.sysmap__cap-actions {
+  margin-top: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.sysmap__followup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 520;
+  color: #dcebff;
+  background: rgba(104, 168, 255, 0.14);
+  border: 1px solid rgba(104, 168, 255, 0.34);
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease, transform 180ms var(--ease);
+}
+.sysmap__followup-btn:hover:not(:disabled) {
+  background: rgba(104, 168, 255, 0.24);
+  border-color: rgba(130, 185, 255, 0.64);
+  color: #fff;
+  transform: translateY(-1px);
+}
+.sysmap__followup-btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.sysmap__followup-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.sysmap--stacked .sysmap__body {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.sysmap--stacked .sysmap__svg {
+  width: 100%;
+  max-height: 240px;
+}
+.sysmap--stacked .sysmap__cap {
+  flex: none;
+}
+.sysmap .n-sub {
+  fill: #6f7e98;
+  font-family: var(--mono);
+  font-size: 9.8px;
+  transition: fill 300ms var(--ease);
+}
+.sysmap .node.on .n-sub { fill: #a7c4ef; }
+.sysmap.mig .node.on .n-sub { fill: #9ef0da; }
+.sysmap .t-dot {
+  fill: #1b2538;
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 1.6;
+  transition: fill 280ms var(--ease), stroke 280ms var(--ease);
+}
+.sysmap .node.on .t-dot {
+  fill: var(--accent);
+  stroke: #cfe3ff;
+}
+.sysmap.mig .node.on .t-dot {
+  fill: var(--mint);
+  stroke: #d7fff4;
+}
 
 /* ── Composer ── */
 .composer-zone {
@@ -879,6 +979,8 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
     font-size: 0.64rem;
   }
   .sysmap .n-label { font-size: 16.5px; }
+  .sysmap--stacked .n-label { font-size: 14.5px; }
+  .sysmap--stacked .n-sub { font-size: 11px; }
   .sysmap .n-tag { display: none; }
   .sysmap .t-label { font-size: 13.5px; }
   .sysmap .retire-note { font-size: 12px; }

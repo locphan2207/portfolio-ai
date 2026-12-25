@@ -133,18 +133,20 @@ test('sanitizeFollowUps strips control chars, clamps length, deduplicates, and l
   assert.deepEqual(sanitizeFollowUps(null), []);
 });
 
-test('sanitizeModelOutput validates visual, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
-  const validGoogle = sanitizeModelOutput({
-    reply: 'Loc builds full-stack systems at Google.',
-    sentiment: 'neutral',
-    emotion: 'excited',
-    summary: 'Asked about Google systems.',
-    visual: 'google-system',
-    cards: [],
-    followUps: ['How did the SQL migration work?', 'How is Meridian built?'],
-  });
-  assert.equal(validGoogle.visual, 'google-system');
-  assert.deepEqual(validGoogle.followUps, ['How did the SQL migration work?', 'How is Meridian built?']);
+test('sanitizeModelOutput validates all 4 visuals, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
+  for (const visual of ['google-system', 'career-timeline', 'ml-serving', 'meta-architecture'] as const) {
+    const valid = sanitizeModelOutput({
+      reply: `Verified reply for ${visual}.`,
+      sentiment: 'neutral',
+      emotion: 'excited',
+      summary: `Asked about ${visual}.`,
+      visual,
+      cards: [],
+      followUps: ['How did the SQL migration work?', 'How is Meridian built?'],
+    });
+    assert.equal(valid.visual, visual);
+    assert.deepEqual(valid.followUps, ['How did the SQL migration work?', 'How is Meridian built?']);
+  }
 
   const unknownVisual = sanitizeModelOutput({
     reply: 'Loc worked at Smarkets.',

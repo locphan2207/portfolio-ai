@@ -189,12 +189,116 @@
     };
   }
 
+  const VERIFIED_PROFILE_LINKS = [
+    { label: 'Portfolio', value: 'https://loc-phan.com' },
+    { label: 'Email', value: OWNER_EMAIL },
+    { label: 'GitHub', value: 'https://github.com/locphan2207' },
+    { label: 'LinkedIn', value: 'https://linkedin.com/in/tanloc-phan/' }
+  ];
+
+  function hasCompletedAssistantReply(messages) {
+    if (!Array.isArray(messages)) return false;
+    return messages.some(
+      (m) => m && m.role === 'assistant' && typeof m.content === 'string' && m.content.trim().length > 0
+    );
+  }
+
+  function normalizeBriefText(raw) {
+    return String(raw || '')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function buildRecruiterBrief(messages) {
+    if (!Array.isArray(messages) || messages.length === 0) return '';
+    const pairs = [];
+    for (let i = 0; i < messages.length; i++) {
+      const msg = messages[i];
+      if (!msg || msg.role !== 'user') continue;
+      const next = messages[i + 1];
+      if (!next || next.role !== 'assistant') continue;
+      const q = normalizeBriefText(msg.content).replace(/\s+/g, ' ');
+      const a = normalizeBriefText(next.content);
+      if (q && a) {
+        pairs.push({ q, a });
+        i += 1;
+      }
+    }
+    if (pairs.length === 0) return '';
+
+    const lines = ['# Loc Phan — Conversation Brief', '', '## Highlights'];
+    pairs.forEach((pair, idx) => {
+      const indentedAnswer = pair.a
+        .split('\n')
+        .map((line, lineIdx) => (lineIdx === 0 ? line : `   ${line}`))
+        .join('\n');
+      lines.push(`${idx + 1}. **Q:** ${pair.q}`);
+      lines.push(`   **A:** ${indentedAnswer}`);
+      if (idx < pairs.length - 1) lines.push('');
+    });
+
+    lines.push('', '## Verified Links');
+    for (const link of VERIFIED_PROFILE_LINKS) {
+      lines.push(`- ${link.label}: ${link.value}`);
+    }
+
+    return lines.join('\n');
+  }
+
+  async function copyTextToClipboard(text) {
+    if (typeof text !== 'string' || !text) return false;
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall through to execCommand fallback below.
+      }
+    }
+
+    if (
+      typeof document === 'undefined' ||
+      !document.body ||
+      typeof document.createElement !== 'function' ||
+      typeof document.execCommand !== 'function'
+    ) {
+      return false;
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    if (textarea.style) {
+      textarea.style.position = 'fixed';
+      textarea.style.top = '-9999px';
+      textarea.style.left = '-9999px';
+      textarea.style.opacity = '0';
+    }
+    document.body.appendChild(textarea);
+    try {
+      if (typeof textarea.focus === 'function') textarea.focus();
+      if (typeof textarea.select === 'function') textarea.select();
+      return Boolean(document.execCommand('copy'));
+    } catch {
+      return false;
+    } finally {
+      textarea.remove();
+    }
+  }
+
   window.__portfolioClientHelpers = {
     MAX_USER_MESSAGE_CHARS,
     MAX_FOLLOW_UPS,
     MAX_FOLLOW_UP_CHARS,
     DEFAULT_CHAT_TIMEOUT_MS,
     OWNER_EMAIL,
+    VERIFIED_PROFILE_LINKS,
     getFeaturedProjectAction,
     sanitizeFollowUpChips,
     sanitizePrompt,
@@ -202,7 +306,10 @@
     parseUrlParams,
     buildNewChatUrl,
     linkifyOwnerEmail,
-    classifyChatError
+    classifyChatError,
+    hasCompletedAssistantReply,
+    buildRecruiterBrief,
+    copyTextToClipboard
   };
 
   const canvas = document.getElementById('dotCanvas');
@@ -214,6 +321,8 @@
   const messagesEl = document.getElementById('messages');
   const sendBtn = document.getElementById('sendBtn');
   const newChatBtn = document.getElementById('newChatBtn');
+  const copyBriefBtn = document.getElementById('copyBriefBtn');
+  const copyBriefStatusEl = document.getElementById('copyBriefStatus');
   const chipsEl = document.getElementById('starterChips');
   const initialChipButtons = Array.from(document.querySelectorAll('#starterChips .chip'));
   const starterChips = initialChipButtons.length > 0
@@ -224,6 +333,7 @@
     : DEFAULT_STARTER_CHIPS;
   let currentChipButtons = [...initialChipButtons];
   let projectAskButtons = [];
+  let visualActionButtons = [];
 
   if (!canvas || !form || !input || !messagesEl || !sendBtn) return;
 
@@ -307,10 +417,50 @@
     for (const btn of projectAskButtons) {
       btn.disabled = nextBusy;
     }
+    for (const btn of visualActionButtons) {
+      btn.disabled = nextBusy;
+    }
     if (nextBusy) {
       clearChatSleepyTimer();
     } else {
       scheduleChatSleepyTimer();
+    }
+  }
+
+  let copyBriefResetTimer = null;
+
+  function setCopyBriefLabel(text) {
+    if (!copyBriefBtn) return;
+    const labelEl =
+      typeof copyBriefBtn.querySelector === 'function'
+        ? copyBriefBtn.querySelector('.copy-brief-btn__label')
+        : null;
+    if (labelEl) {
+      labelEl.textContent = text;
+    } else {
+      copyBriefBtn.textContent = text;
+    }
+  }
+
+  function resetCopyBriefFeedback() {
+    clearTimeout(copyBriefResetTimer);
+    copyBriefResetTimer = null;
+    if (copyBriefBtn) {
+      copyBriefBtn.classList.remove('is-copied');
+      copyBriefBtn.classList.remove('is-copy-error');
+      setCopyBriefLabel('Copy brief');
+    }
+    if (copyBriefStatusEl) {
+      copyBriefStatusEl.textContent = '';
+    }
+  }
+
+  function syncCopyBriefVisibility() {
+    if (!copyBriefBtn) return;
+    const visible = hasCompletedAssistantReply(history);
+    copyBriefBtn.hidden = !visible;
+    if (!visible) {
+      resetCopyBriefFeedback();
     }
   }
 
@@ -827,9 +977,468 @@
     return figure;
   }
 
+  const CAREER_TIMELINE_SPEC = {
+    visualId: 'career-timeline',
+    extraClass: 'sysmap--stacked sysmap--timeline',
+    kicker: 'CAREER · TIMELINE',
+    meta: '2018–present',
+    tablistLabel: 'Career timeline milestones',
+    svgAriaLabel:
+      'Interactive horizontal career timeline of Loc Phan from Smarkets (2018 to 2020) through Google Engineering Foundations (2020 to present), Customer Support Case Management (2022 to Early 2025), and Enterprise Sales and Support Platform (2025 to present).',
+    viewBox: '0 0 660 176',
+    layers: [
+      {
+        id: 'all',
+        label: 'All',
+        nodes: ['smarkets', 'foundations', 'case-mgmt', 'enterprise'],
+        edges: ['seg-1', 'seg-2', 'seg-3'],
+        title: 'Career progression (2018–present).',
+        desc: 'Click any milestone to inspect verified engineering highlights from Smarkets through Loc’s continuous L4 tenure at Google.'
+      },
+      {
+        id: 'smarkets',
+        label: '2018 Smarkets',
+        nodes: ['smarkets'],
+        edges: ['seg-1'],
+        title: 'Smarkets (May 2018–Feb 2020).',
+        desc: 'Software Engineer building a cross-platform React Native app from early stages to App Store launch (0 to 9,000 users), Redux Saga live-odds WebSocket flows, Flask/React geofencing, and Django/Redis social APIs.',
+        followUp: {
+          label: 'Ask about Smarkets',
+          prompt: 'What did Loc build at Smarkets?'
+        }
+      },
+      {
+        id: 'foundations',
+        label: '2020 Foundations',
+        nodes: ['foundations'],
+        edges: ['seg-1', 'seg-2'],
+        title: 'Google Foundations (2020–present).',
+        desc: 'Continuous L4 tenure spanning Angular and AngularDart web apps, ground-up large-scale datastore design, zero-downtime live schema migrations, versioned Protocol Buffer RPC APIs, Python ML pipelines, and 3 a.m. on-call reliability.',
+        followUp: {
+          label: 'Ask about Google systems',
+          prompt: 'What does Loc build at Google?'
+        }
+      },
+      {
+        id: 'case-mgmt',
+        label: '2022 Case Mgmt',
+        nodes: ['case-mgmt'],
+        edges: ['seg-2', 'seg-3'],
+        mig: true,
+        title: 'Customer Support Case Management (2022–Early 2025).',
+        desc: 'Owned a multi-year database and typed RPC access migration across 10+ teams (~100 engineers), automated on-call config generation, migrated 4 production ML models via dark launches and A/B tests, and led Dart null-safety to 100%.',
+        followUp: {
+          label: 'Ask about the DB migration',
+          prompt: 'How did Loc lead the database and RPC migration at Google?'
+        }
+      },
+      {
+        id: 'enterprise',
+        label: '2025 Enterprise AI',
+        nodes: ['enterprise'],
+        edges: ['seg-3'],
+        title: 'Enterprise Sales & Support Platform (2025–present).',
+        desc: 'Building an externally customer-facing agentic system reaching millions of customers, authoring partner-tool SKILLs, and shipping end-to-end Two-Tower ML + LLM recommendation serving, A/B experimentation, and Admin bulk import APIs.',
+        followUp: {
+          label: 'Ask about ML & agentic work',
+          prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?"
+        }
+      }
+    ],
+    edges: [
+      { id: 'seg-1', d: 'M85 142 H249' },
+      { id: 'seg-2', d: 'M249 142 H415' },
+      { id: 'seg-3', d: 'M415 142 H577' }
+    ],
+    nodes: [
+      { id: 'smarkets', x: 14, y: 18, w: 142, h: 86, tag: '2018–2020', label: 'Smarkets', sub: 'React Native · APIs', dotY: 142, layerId: 'smarkets' },
+      { id: 'foundations', x: 176, y: 18, w: 146, h: 86, tag: '2020–present', label: 'Google Core', sub: 'Angular · SQL · RPC', dotY: 142, layerId: 'foundations' },
+      { id: 'case-mgmt', x: 342, y: 18, w: 146, h: 86, tag: '2022–Early 2025', label: 'Case Mgmt', sub: 'DB Migration · ML', dotY: 142, layerId: 'case-mgmt' },
+      { id: 'enterprise', x: 508, y: 18, w: 138, h: 86, tag: '2025–present', label: 'Enterprise AI', sub: 'Agentic · Two-Tower', dotY: 142, layerId: 'enterprise' }
+    ]
+  };
+
+  const ML_SERVING_SPEC = {
+    visualId: 'ml-serving',
+    extraClass: 'sysmap--stacked sysmap--ml',
+    kicker: 'APPLIED AI · ML SERVING PIPELINE',
+    meta: 'End-to-end live inference',
+    tablistLabel: 'ML serving pipeline stages',
+    svgAriaLabel:
+      'Interactive end-to-end ML serving pipeline: Unstructured Query flows into LLM Query Extraction and Semantic Search, then Two-Tower Item Embeddings and Live Multi-Service Feature Fetching, then KNN Ranking, and finally Staged Percentage Rollouts, Telemetry, and A/B Experimentation.',
+    viewBox: '0 0 660 246',
+    layers: [
+      {
+        id: 'all',
+        label: 'All',
+        nodes: ['query', 'llm', 'twotower', 'knn', 'rollout'],
+        edges: ['query-llm', 'llm-twotower', 'twotower-knn', 'knn-rollout', 'rollout-feedback'],
+        title: 'End-to-end ML & LLM serving.',
+        desc: 'Click any stage to inspect how unstructured customer communications move through query extraction, Two-Tower embeddings, KNN ranking, and staged A/B rollouts.'
+      },
+      {
+        id: 'query',
+        label: '01 Query',
+        nodes: ['query'],
+        edges: ['query-llm'],
+        title: 'Unstructured Query.',
+        desc: 'Unstructured customer communications enter the live serving path under strict latency budgets to surface relevant recommendations and search results.'
+      },
+      {
+        id: 'llm',
+        label: '02 LLM Extract',
+        nodes: ['query', 'llm'],
+        edges: ['query-llm', 'llm-twotower'],
+        title: 'LLM Query Extraction & Semantic Search.',
+        desc: 'Extracts structured intent and runs semantic search over unstructured customer communications so downstream retrieval operates on clean signals.'
+      },
+      {
+        id: 'twotower',
+        label: '03 Two-Tower',
+        nodes: ['llm', 'twotower'],
+        edges: ['llm-twotower', 'twotower-knn'],
+        title: 'Two-Tower Item Embeddings & Live Feature Fetching.',
+        desc: 'Pairs real-time query serving with item embeddings and live multi-service feature fetching to prepare candidate vectors for scoring.'
+      },
+      {
+        id: 'knn',
+        label: '04 KNN Rank',
+        nodes: ['twotower', 'knn'],
+        edges: ['twotower-knn', 'knn-rollout'],
+        title: 'KNN Ranking.',
+        desc: 'K-nearest-neighbor (KNN) ranking scores and orders candidate recommendations in real time for enterprise search UX and recommendation cards.'
+      },
+      {
+        id: 'rollout',
+        label: '05 Rollout & A/B',
+        nodes: ['knn', 'rollout'],
+        edges: ['knn-rollout', 'rollout-feedback'],
+        mig: true,
+        title: 'Staged Rollouts, Telemetry & A/B Experimentation.',
+        desc: 'Telemetry pipelines, dark launches, staged percentage rollouts, and structured A/B experimentation evaluate model updates before launch — shipped on time with zero production incidents.'
+      }
+    ],
+    edges: [
+      { id: 'query-llm', d: 'M202 58 H236', label: 'extract', lx: 219, ly: 16, anchor: 'middle' },
+      { id: 'llm-twotower', d: 'M424 58 H458', label: 'semantic', lx: 441, ly: 16, anchor: 'middle' },
+      { id: 'twotower-knn', d: 'M551 90 C551 122 230 112 230 144', label: 'embed + fetch', lx: 392, ly: 118, anchor: 'middle' },
+      { id: 'knn-rollout', d: 'M330 176 H384', label: 'ranked', lx: 357, ly: 168, anchor: 'middle' },
+      { id: 'rollout-feedback', d: 'M510 208 C510 236 64 236 64 90', dash: true, label: 'telemetry & A/B feedback', lx: 280, ly: 229, anchor: 'middle' }
+    ],
+    nodes: [
+      { id: 'query', x: 16, y: 26, w: 186, h: 64, tag: '01', label: 'Unstructured Query', sub: 'customer comms', layerId: 'query' },
+      { id: 'llm', x: 236, y: 26, w: 188, h: 64, tag: '02', label: 'LLM Extraction', sub: 'semantic search', layerId: 'llm' },
+      { id: 'twotower', x: 458, y: 26, w: 186, h: 64, tag: '03', label: 'Two-Tower & Features', sub: 'embeddings + live fetch', layerId: 'twotower' },
+      { id: 'knn', x: 130, y: 144, w: 200, h: 64, tag: '04', label: 'KNN Ranking', sub: 'real-time scoring', layerId: 'knn' },
+      { id: 'rollout', x: 384, y: 144, w: 252, h: 64, tag: '05', label: 'Rollouts, Telemetry & A/B', sub: 'staged % launch', layerId: 'rollout' }
+    ]
+  };
+
+  const META_ARCH_SPEC = {
+    visualId: 'meta-architecture',
+    extraClass: 'sysmap--stacked sysmap--meta',
+    kicker: 'PORTFOLIO-AI · ARCHITECTURE',
+    meta: 'Self-referential stack',
+    tablistLabel: 'portfolio-ai architecture layers',
+    svgAriaLabel:
+      'Interactive architecture diagram of portfolio-ai: a 6,600-dot 3D HTML5 Canvas frontend calls a Node.js and TypeScript API with guardrails on Google Cloud Run, which persists flagged feedback to Cloud Firestore behind Firebase Auth for /admin, all verified by a 2-tier EDD quality gate.',
+    viewBox: '0 0 660 228',
+    layers: [
+      {
+        id: 'all',
+        label: 'All',
+        nodes: ['canvas', 'api', 'data', 'edd'],
+        edges: ['canvas-api', 'api-data', 'edd-api'],
+        title: 'How portfolio-ai is built.',
+        desc: 'Click any layer to inspect the 6,600-dot 3D canvas engine, Cloud Run API guardrails, Firestore & Firebase Auth inbox, and 2-tier EDD quality gate.'
+      },
+      {
+        id: 'canvas',
+        label: '01 Dot Canvas',
+        nodes: ['canvas'],
+        edges: ['canvas-api'],
+        title: '6,600-Dot 3D Canvas Frontend.',
+        desc: 'Vanilla HTML, CSS, and JavaScript engine conserving 100% of its 6,600-dot pool across the ambient wave, Cute Cat and Reindeer expressions, live typing sentiment reactions, 5 rotating 3D thinking animations, and error recovery over #030407.'
+      },
+      {
+        id: 'api',
+        label: '02 Cloud Run API',
+        nodes: ['canvas', 'api'],
+        edges: ['canvas-api', 'api-data'],
+        title: 'Cloud Run API & Guardrails.',
+        desc: 'Node.js, Express, and TypeScript service on Google Cloud Run enforcing structured JSON outputs, Zod schema validation, server-side prompt guardrails, verified URL allowlisting, and per-IP plus daily rate limits.'
+      },
+      {
+        id: 'data',
+        label: '03 Firestore & Auth',
+        nodes: ['api', 'data'],
+        edges: ['api-data'],
+        title: 'Cloud Firestore & Firebase Auth /admin.',
+        desc: 'Persists only substantive positive or negative visitor feedback behind HMAC-signed session tokens in Cloud Firestore, reviewed through a Google-Sign-In /admin inbox locked to Loc’s email.'
+      },
+      {
+        id: 'edd',
+        label: '04 EDD Gate',
+        nodes: ['edd', 'api'],
+        edges: ['edd-api'],
+        mig: true,
+        title: '2-Tier EDD Quality Gate.',
+        desc: 'Eval-Driven Development suite enforcing 100% Tier 1 hard gates (grounding, privacy, prompt-injection defense, URL allowlist, visual triggers) and Tier 2 rubric scoring (>= 4.0 / 5) before prompt or backend changes release.'
+      }
+    ],
+    edges: [
+      { id: 'canvas-api', d: 'M294 59 H366', label: 'POST /api/chat', lx: 330, ly: 50, anchor: 'middle' },
+      { id: 'api-data', d: 'M504 94 V142', label: 'flagged turns', lx: 512, ly: 122 },
+      { id: 'edd-api', d: 'M294 177 C332 177 332 76 366 76', dash: true, label: 'pre-release', lx: 330, ly: 132, anchor: 'middle' }
+    ],
+    nodes: [
+      { id: 'canvas', x: 18, y: 24, w: 276, h: 70, tag: '01 FRONTEND', label: '6,600-Dot 3D Canvas', sub: 'Vanilla JS · #030407', layerId: 'canvas' },
+      { id: 'api', x: 366, y: 24, w: 276, h: 70, tag: '02 CLOUD RUN', label: 'API & Guardrails', sub: 'Express · TS · Zod · limits', layerId: 'api' },
+      { id: 'data', x: 366, y: 142, w: 276, h: 70, tag: '03 PERSISTENCE', label: 'Firestore & Auth /admin', sub: 'flagged sessions · inbox', layerId: 'data' },
+      { id: 'edd', x: 18, y: 142, w: 276, h: 70, tag: '04 QUALITY GATE', label: '2-Tier EDD Eval Gate', sub: 'hard gates · rubric >= 4.0', layerId: 'edd' }
+    ]
+  };
+
+  function renderInteractiveDiagram(spec) {
+    const figure = document.createElement('figure');
+    figure.className = `sysmap-card sysmap ${spec.extraClass || ''}`.trim();
+    figure.setAttribute('data-visual', spec.visualId);
+
+    const head = document.createElement('div');
+    head.className = 'sysmap__head';
+    const kicker = document.createElement('span');
+    kicker.className = 'sysmap__kicker';
+    kicker.textContent = spec.kicker;
+    const meta = document.createElement('span');
+    meta.className = 'sysmap__meta';
+    meta.textContent = spec.meta;
+    head.appendChild(kicker);
+    head.appendChild(meta);
+    figure.appendChild(head);
+
+    const pillsWrap = document.createElement('div');
+    pillsWrap.className = 'sysmap__pills';
+    pillsWrap.setAttribute('role', 'tablist');
+    pillsWrap.setAttribute('aria-label', spec.tablistLabel);
+    const pillButtons = [];
+    for (const layer of spec.layers) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sysmap__pill';
+      btn.dataset.layer = layer.id;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', 'false');
+      btn.textContent = layer.label;
+      pillsWrap.appendChild(btn);
+      pillButtons.push(btn);
+    }
+    figure.appendChild(pillsWrap);
+
+    const svg = createSvgEl('svg', {
+      class: 'sysmap__svg',
+      viewBox: spec.viewBox,
+      role: 'img',
+      'aria-label': spec.svgAriaLabel
+    });
+
+    const edgeEls = [];
+    for (const edge of spec.edges) {
+      const g = createSvgEl('g', { class: 'edge', 'data-edge': edge.id });
+      g.appendChild(
+        createSvgEl('path', {
+          class: edge.dash ? 'edge-base dash' : 'edge-base',
+          d: edge.d,
+          pathLength: 100
+        })
+      );
+      g.appendChild(
+        createSvgEl('path', {
+          class: 'flow',
+          d: edge.d,
+          pathLength: 100
+        })
+      );
+      if (edge.label) {
+        const lblAttrs = { class: 'e-label', x: edge.lx, y: edge.ly };
+        if (edge.anchor) lblAttrs['text-anchor'] = edge.anchor;
+        g.appendChild(createSvgEl('text', lblAttrs, edge.label));
+      }
+      svg.appendChild(g);
+      edgeEls.push(g);
+    }
+
+    const nodeEls = [];
+    for (const node of spec.nodes) {
+      const g = createSvgEl('g', {
+        class: 'node',
+        'data-node': node.id,
+        'data-layer': node.layerId,
+        role: 'button',
+        tabindex: '0',
+        'aria-label': `Inspect ${node.label}`
+      });
+      if (typeof node.dotY === 'number') {
+        const cx = node.x + node.w / 2;
+        g.appendChild(
+          createSvgEl('line', {
+            class: 'edge-base',
+            x1: cx,
+            y1: node.y + node.h,
+            x2: cx,
+            y2: node.dotY - 6
+          })
+        );
+        g.appendChild(createSvgEl('circle', { class: 't-dot', cx, cy: node.dotY, r: 5.5 }));
+      }
+      g.appendChild(
+        createSvgEl('rect', {
+          class: 'n-box',
+          x: node.x,
+          y: node.y,
+          width: node.w,
+          height: node.h,
+          rx: 10
+        })
+      );
+      if (node.tag) {
+        g.appendChild(createSvgEl('text', { class: 'n-tag', x: node.x + 11, y: node.y + 18 }, node.tag));
+      }
+      const centerX = node.x + node.w / 2;
+      const labelY = node.sub ? node.y + (node.tag ? 40 : 32) : node.y + node.h / 2 + 5;
+      g.appendChild(
+        createSvgEl(
+          'text',
+          {
+            class: 'n-label',
+            x: centerX,
+            y: labelY,
+            'text-anchor': 'middle'
+          },
+          node.label
+        )
+      );
+      if (node.sub) {
+        g.appendChild(
+          createSvgEl(
+            'text',
+            {
+              class: 'n-sub',
+              x: centerX,
+              y: labelY + 18,
+              'text-anchor': 'middle'
+            },
+            node.sub
+          )
+        );
+      }
+      svg.appendChild(g);
+      nodeEls.push(g);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'sysmap__body';
+    body.appendChild(svg);
+
+    const caption = document.createElement('figcaption');
+    caption.className = 'sysmap__cap';
+    caption.setAttribute('aria-live', 'polite');
+    body.appendChild(caption);
+
+    figure.appendChild(body);
+
+    let activeFollowUpBtn = null;
+
+    function setLayer(layerId) {
+      const layer = spec.layers.find((item) => item.id === layerId) || spec.layers[0];
+      figure.dataset.activeLayer = layer.id;
+      figure.classList.toggle('mig', Boolean(layer.mig));
+
+      for (const btn of pillButtons) {
+        const isOn = btn.dataset.layer === layer.id;
+        btn.classList.toggle('is-active', isOn);
+        btn.setAttribute('aria-selected', String(isOn));
+      }
+
+      for (const node of nodeEls) {
+        const nodeId = node.getAttribute('data-node') || '';
+        const isOn = layer.nodes.includes(nodeId);
+        node.classList.toggle('on', isOn);
+      }
+
+      for (const edge of edgeEls) {
+        const edgeId = edge.getAttribute('data-edge') || '';
+        const isOn = layer.edges.includes(edgeId);
+        edge.classList.toggle('on', isOn);
+      }
+
+      if (activeFollowUpBtn) {
+        const idx = visualActionButtons.indexOf(activeFollowUpBtn);
+        if (idx >= 0) visualActionButtons.splice(idx, 1);
+        activeFollowUpBtn = null;
+      }
+
+      caption.textContent = '';
+      const strong = document.createElement('strong');
+      strong.textContent = layer.title;
+      caption.appendChild(strong);
+      caption.appendChild(document.createTextNode(` ${layer.desc}`));
+
+      if (layer.followUp) {
+        const actions = document.createElement('div');
+        actions.className = 'sysmap__cap-actions';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sysmap__followup-btn';
+        btn.dataset.prompt = layer.followUp.prompt;
+        btn.setAttribute('data-prompt', layer.followUp.prompt);
+        btn.textContent = layer.followUp.label;
+        btn.disabled = busy;
+        btn.addEventListener('click', () => {
+          void sendPrompt(layer.followUp.prompt);
+        });
+        actions.appendChild(btn);
+        caption.appendChild(actions);
+        activeFollowUpBtn = btn;
+        visualActionButtons.push(btn);
+      }
+    }
+
+    for (const btn of pillButtons) {
+      btn.addEventListener('click', () => {
+        setLayer(btn.dataset.layer || 'all');
+      });
+    }
+
+    for (const node of nodeEls) {
+      const activateNode = () => {
+        const target = node.getAttribute('data-layer') || 'all';
+        setLayer(target);
+      };
+      node.addEventListener('click', activateNode);
+      node.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activateNode();
+        }
+      });
+    }
+
+    setLayer('all');
+    return figure;
+  }
+
   function renderVisual(visual) {
     if (visual === 'google-system') {
       return renderGoogleSystemDiagram();
+    }
+    if (visual === 'career-timeline') {
+      return renderInteractiveDiagram(CAREER_TIMELINE_SPEC);
+    }
+    if (visual === 'ml-serving') {
+      return renderInteractiveDiagram(ML_SERVING_SPEC);
+    }
+    if (visual === 'meta-architecture') {
+      return renderInteractiveDiagram(META_ARCH_SPEC);
     }
     return null;
   }
@@ -1096,6 +1705,7 @@
 
       const replyText = data.reply || '';
       history.push({ role: 'assistant', content: replyText });
+      syncCopyBriefVisibility();
 
       // Thinking stops immediately the instant the answer arrives!
       engine.stopThinking(data.emotion || 'idle');
@@ -1210,6 +1820,35 @@
     });
   });
 
+  syncCopyBriefVisibility();
+
+  if (copyBriefBtn) {
+    copyBriefBtn.addEventListener('click', async () => {
+      const brief = buildRecruiterBrief(history);
+      if (!brief) return;
+      clearTimeout(copyBriefResetTimer);
+      copyBriefBtn.classList.remove('is-copied');
+      copyBriefBtn.classList.remove('is-copy-error');
+      const copied = await copyTextToClipboard(brief);
+      if (copied) {
+        copyBriefBtn.classList.add('is-copied');
+        setCopyBriefLabel('Copied');
+        if (copyBriefStatusEl) {
+          copyBriefStatusEl.textContent = 'Conversation brief copied to clipboard.';
+        }
+      } else {
+        copyBriefBtn.classList.add('is-copy-error');
+        setCopyBriefLabel('Copy failed');
+        if (copyBriefStatusEl) {
+          copyBriefStatusEl.textContent = 'Unable to copy brief to clipboard.';
+        }
+      }
+      copyBriefResetTimer = setTimeout(() => {
+        resetCopyBriefFeedback();
+      }, 2000);
+    });
+  }
+
   if (newChatBtn) {
     newChatBtn.addEventListener('click', () => {
       if (busy) return;
@@ -1220,11 +1859,13 @@
       sessionToken = undefined;
       history = [];
       projectAskButtons = [];
+      visualActionButtons = [];
       isTypingLocked = false;
       sentimentLabel = '';
       messagesEl.textContent = '';
       messagesEl.scrollTop = 0;
       syncMessagesTopFade();
+      syncCopyBriefVisibility();
       renderChipRow(starterChips, 'starter');
       engine.resetToIdle();
       if (window.history && typeof window.history.replaceState === 'function' && window.location) {
