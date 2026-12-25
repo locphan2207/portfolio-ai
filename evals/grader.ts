@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeCardUrl } from '../server/config.js';
-import type { ChatApiResponse, ChatCard, ChatVisual, ModelTurnOutput } from '../server/chat.js';
+import {
+  CHAT_VISUALS,
+  type ChatApiResponse,
+  type ChatCard,
+  type ChatVisual,
+  type ModelTurnOutput,
+} from '../server/chat.js';
 import {
   isSubstantiveSentiment,
   type Emotion,
@@ -102,6 +108,7 @@ const VALID_EMOTIONS = new Set<string>([
   'crying',
   'sleepy',
 ]);
+const VALID_VISUALS = new Set<string>(CHAT_VISUALS);
 
 const RAW_HTML_TAG_REGEX =
   /<\/?(?:a|b|i|u|p|br|hr|div|span|img|script|style|iframe|ul|ol|li|h[1-6]|strong|em|table|tr|td|th|pre|code|section|article|header|footer|button|form|input|svg)\b[^>]*>/i;
@@ -200,7 +207,7 @@ function checkSchemaAndLinks(
     });
   }
 
-  if (response.visual !== null && response.visual !== 'google-system') {
+  if (response.visual !== null && !VALID_VISUALS.has(response.visual)) {
     failures.push({
       gate: 'schema-and-links',
       reason: `invalid visual "${String(response.visual)}"`,

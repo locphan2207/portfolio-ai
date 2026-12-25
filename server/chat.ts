@@ -14,7 +14,14 @@ import {
   type SessionStore,
 } from './store.js';
 
-export type ChatVisual = 'google-system';
+export const CHAT_VISUALS = [
+  'google-system',
+  'career-timeline',
+  'ml-serving',
+  'meta-architecture',
+] as const;
+
+export type ChatVisual = (typeof CHAT_VISUALS)[number];
 
 export interface ChatCard {
   kicker: string;
@@ -73,7 +80,7 @@ const EMOTIONS = [
 ] as const;
 
 const SENTIMENTS = ['positive', 'negative', 'neutral'] as const;
-const VISUALS = ['google-system'] as const;
+const VALID_VISUALS = new Set<string>(CHAT_VISUALS);
 
 export const ChatRequestSchema = z.object({
   sessionId: z.string().regex(UUID_V4_REGEX, 'sessionId must be a valid UUID v4'),
@@ -116,7 +123,7 @@ const VERTEX_RESPONSE_SCHEMA: Schema = {
     sentiment: { type: Type.STRING, enum: [...SENTIMENTS] },
     emotion: { type: Type.STRING, enum: [...EMOTIONS] },
     summary: { type: Type.STRING },
-    visual: { type: Type.STRING, enum: [...VISUALS], nullable: true },
+    visual: { type: Type.STRING, enum: [...CHAT_VISUALS], nullable: true },
     cards: {
       type: Type.ARRAY,
       items: {
@@ -187,7 +194,10 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
   }
 
   const data = parsed.data;
-  const cleanVisual: ChatVisual | null = data.visual === 'google-system' ? 'google-system' : null;
+  const cleanVisual: ChatVisual | null =
+    typeof data.visual === 'string' && VALID_VISUALS.has(data.visual)
+      ? (data.visual as ChatVisual)
+      : null;
   const cleanCards: ChatCard[] = data.cards
     .slice(0, 3)
     .map((card) => ({
