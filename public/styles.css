@@ -94,6 +94,7 @@ body.emo-excited .brand__dot { background: var(--gold); box-shadow: 0 0 14px var
 body.emo-laughing .brand__dot { background: var(--gold); box-shadow: 0 0 14px var(--gold); }
 body.emo-love .brand__dot { background: var(--rose); box-shadow: 0 0 14px var(--rose); }
 body.emo-crying .brand__dot { background: #64b5ff; box-shadow: 0 0 14px #64b5ff; }
+body.emo-error .brand__dot { background: var(--rose); box-shadow: 0 0 14px var(--rose); }
 body.emo-sleepy .brand__dot { background: #9fb4ff; box-shadow: 0 0 12px #9fb4ff; }
 
 .top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
@@ -172,6 +173,10 @@ body.emo-love .status-badge {
 body.emo-crying .status-badge {
   color: #a8d8ff;
   border-color: rgba(104, 168, 255, 0.40);
+}
+body.emo-error .status-badge {
+  color: #ffd3df;
+  border-color: rgba(255, 107, 147, 0.42);
 }
 
 /* ── Greeting ── */
@@ -303,7 +308,53 @@ body.is-chatting .messages-wrap { display: flex; }
 }
 .msg__text--error {
   border-color: rgba(255, 107, 147, 0.42);
-  color: #ffd3df;
+  background: rgba(22, 12, 20, 0.78);
+  color: #ffdce6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.msg__error-kicker {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ff8fb0;
+}
+.msg__error-body p { margin: 0 0 6px; }
+.msg__error-body p:last-child { margin-bottom: 0; }
+.msg__error-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+.retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 0.79rem;
+  font-weight: 520;
+  color: #fff3f7;
+  background: rgba(255, 107, 147, 0.16);
+  border: 1px solid rgba(255, 107, 147, 0.46);
+  transition: background 180ms ease, border-color 180ms ease, transform 180ms var(--ease);
+}
+.retry-btn:hover {
+  background: rgba(255, 107, 147, 0.28);
+  border-color: rgba(255, 143, 176, 0.78);
+  transform: translateY(-1px);
+}
+.retry-btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.retry-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
 }
 .msg__text p { margin: 0 0 8px; }
 .msg__text p:last-child { margin-bottom: 0; }
