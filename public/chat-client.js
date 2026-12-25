@@ -9,6 +9,7 @@
   'use strict';
 
   const MAX_USER_MESSAGE_CHARS = 500;
+  const MAX_NOTE_CONTACT_CHARS = 160;
   const MAX_FOLLOW_UPS = 3;
   const MAX_FOLLOW_UP_CHARS = 72;
   const DEFAULT_CHAT_TIMEOUT_MS = 28000;
@@ -19,7 +20,8 @@
     { label: 'Google systems', prompt: 'What does Loc build at Google?' },
     { label: 'Side projects', prompt: "Show me Loc's side projects." },
     { label: 'Work at Smarkets', prompt: 'What did Loc build at Smarkets?' },
-    { label: 'Get in touch', prompt: 'How can I contact Loc?' }
+    { label: 'Role fit check', prompt: "I'd like to check Loc's fit for a role. What should I share?" },
+    { label: 'Leave Loc a note', action: 'leave-note' }
   ];
 
   function getFeaturedProjectAction(card) {
@@ -292,8 +294,30 @@
     }
   }
 
+  function sanitizeNoteMessageClient(raw) {
+    if (typeof raw !== 'string') return '';
+    const cleaned = raw
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (!cleaned) return '';
+    return cleaned.slice(0, MAX_USER_MESSAGE_CHARS).trim();
+  }
+
+  function sanitizeNoteContactClient(raw) {
+    if (typeof raw !== 'string') return '';
+    return raw
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_NOTE_CONTACT_CHARS)
+      .trim();
+  }
+
   window.__portfolioClientHelpers = {
     MAX_USER_MESSAGE_CHARS,
+    MAX_NOTE_CONTACT_CHARS,
     MAX_FOLLOW_UPS,
     MAX_FOLLOW_UP_CHARS,
     DEFAULT_CHAT_TIMEOUT_MS,
@@ -302,6 +326,8 @@
     getFeaturedProjectAction,
     sanitizeFollowUpChips,
     sanitizePrompt,
+    sanitizeNoteMessageClient,
+    sanitizeNoteContactClient,
     parseCharacterParam,
     parseUrlParams,
     buildNewChatUrl,
@@ -326,10 +352,14 @@
   const chipsEl = document.getElementById('starterChips');
   const initialChipButtons = Array.from(document.querySelectorAll('#starterChips .chip'));
   const starterChips = initialChipButtons.length > 0
-    ? initialChipButtons.map((chip) => ({
-        label: (chip.textContent || '').trim(),
-        prompt: chip.getAttribute('data-q') || (chip.textContent || '').trim()
-      }))
+    ? initialChipButtons.map((chip) => {
+        const action = chip.getAttribute('data-action');
+        return {
+          label: (chip.textContent || '').trim(),
+          prompt: chip.getAttribute('data-q') || (chip.textContent || '').trim(),
+          action: action || null
+        };
+      })
     : DEFAULT_STARTER_CHIPS;
   let currentChipButtons = [...initialChipButtons];
   let projectAskButtons = [];
@@ -1528,18 +1558,275 @@
 
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (document.activeElement === input) return;
+    const active = document.activeElement;
+    if (
+      active === input ||
+      (active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.isContentEditable))
+    ) {
+      return;
+    }
     if (e.key.length === 1 && !busy) {
       input.focus();
     }
   });
 
   let activeErrorActionsEl = null;
+  let activeNoteComposer = null;
 
   function clearStaleRetryActions() {
     if (activeErrorActionsEl) {
       activeErrorActionsEl.remove();
       activeErrorActionsEl = null;
+    }
+  }
+
+  function enterChatSurface(emotion) {
+    if (typeof engine.enterChatMode === 'function') {
+      engine.enterChatMode(emotion);
+    } else {
+      document.body.classList.add('is-chatting');
+      if (emotion && typeof engine.setEmotion === 'function') {
+        engine.setEmotion(emotion);
+      }
+    }
+  }
+
+  function openNoteComposer() {
+    if (busy) return;
+    if (activeNoteComposer && activeNoteComposer.msgEl && activeNoteComposer.msgEl.parentNode) {
+      if (typeof activeNoteComposer.textarea.focus === 'function') {
+        activeNoteComposer.textarea.focus();
+      }
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      syncMessagesTopFade();
+      return;
+    }
+
+    clearTimeout(idleResumeTimer);
+    clearChatSleepyTimer();
+    isTypingLocked = false;
+    sentimentLabel = '';
+    enterChatSurface('excited');
+
+    const msgEl = document.createElement('div');
+    msgEl.className = 'msg msg--ai msg--note';
+    msgEl.appendChild(createAiLabelEl());
+
+    const noteForm = document.createElement('form');
+    noteForm.className = 'note-card';
+    noteForm.setAttribute('aria-label', 'Leave a note for Loc');
+
+    const head = document.createElement('div');
+    head.className = 'note-card__head';
+    const kicker = document.createElement('span');
+    kicker.className = 'note-card__kicker';
+    kicker.textContent = 'Direct note for Loc';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'note-card__close';
+    closeBtn.textContent = 'Cancel';
+    closeBtn.setAttribute('aria-label', 'Cancel note');
+    head.appendChild(kicker);
+    head.appendChild(closeBtn);
+    noteForm.appendChild(head);
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'note-card__textarea';
+    textarea.setAttribute('rows', '3');
+    textarea.setAttribute('maxlength', String(MAX_USER_MESSAGE_CHARS));
+    textarea.setAttribute('placeholder', 'Write a note, feedback, or hello for Loc…');
+    textarea.setAttribute('aria-label', 'Your note for Loc');
+    noteForm.appendChild(textarea);
+
+    const contactInput = document.createElement('input');
+    contactInput.type = 'text';
+    contactInput.className = 'note-card__contact';
+    contactInput.setAttribute('maxlength', String(MAX_NOTE_CONTACT_CHARS));
+    contactInput.setAttribute('placeholder', 'Optional: your email or LinkedIn for a reply');
+    contactInput.setAttribute('aria-label', 'Optional reply contact');
+    noteForm.appendChild(contactInput);
+
+    const errorEl = document.createElement('div');
+    errorEl.className = 'note-card__error';
+    errorEl.setAttribute('role', 'alert');
+    errorEl.hidden = true;
+    noteForm.appendChild(errorEl);
+
+    const footer = document.createElement('div');
+    footer.className = 'note-card__footer';
+    const countEl = document.createElement('span');
+    countEl.className = 'note-card__count';
+    countEl.textContent = `0 / ${MAX_USER_MESSAGE_CHARS}`;
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'submit';
+    submitBtn.className = 'note-card__submit';
+    submitBtn.textContent = 'Send note';
+    footer.appendChild(countEl);
+    footer.appendChild(submitBtn);
+    noteForm.appendChild(footer);
+
+    msgEl.appendChild(noteForm);
+    messagesEl.appendChild(msgEl);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    syncMessagesTopFade();
+
+    activeNoteComposer = { msgEl, noteForm, textarea, contactInput, submitBtn };
+
+    const updateCount = () => {
+      const len = String(textarea.value || '').length;
+      countEl.textContent = `${len} / ${MAX_USER_MESSAGE_CHARS}`;
+    };
+    textarea.addEventListener('input', updateCount);
+
+    closeBtn.addEventListener('click', () => {
+      if (busy) return;
+      msgEl.remove();
+      if (activeNoteComposer && activeNoteComposer.msgEl === msgEl) {
+        activeNoteComposer = null;
+      }
+      if (history.length === 0 && messagesEl.children.length === 0) {
+        engine.resetToIdle();
+      }
+      syncMessagesTopFade();
+    });
+
+    noteForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+
+      const cleanMessage = sanitizeNoteMessageClient(textarea.value);
+      const cleanContact = sanitizeNoteContactClient(contactInput.value);
+
+      if (!cleanMessage) {
+        errorEl.textContent = 'Please write a short note before sending.';
+        errorEl.hidden = false;
+        if (typeof textarea.focus === 'function') textarea.focus();
+        return;
+      }
+
+      errorEl.hidden = true;
+      errorEl.textContent = '';
+      setBusy(true);
+      textarea.disabled = true;
+      contactInput.disabled = true;
+      submitBtn.disabled = true;
+      closeBtn.disabled = true;
+      submitBtn.textContent = 'Sending…';
+
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      let didTimeout = false;
+      const timeoutId = controller
+        ? setTimeout(() => {
+            didTimeout = true;
+            controller.abort();
+          }, getChatTimeoutMs())
+        : null;
+
+      try {
+        const fetchOpts = {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId,
+            sessionToken,
+            character: engine.getCharacter(),
+            message: cleanMessage,
+            contact: cleanContact
+          })
+        };
+        if (controller) {
+          fetchOpts.signal = controller.signal;
+        }
+
+        const response = await fetch('/api/note', fetchOpts);
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          triggerEngineError();
+          const errText =
+            typeof data.error === 'string' && data.error.trim()
+              ? data.error.trim()
+              : `Could not send your note right now. Please try again or email ${OWNER_EMAIL}.`;
+          errorEl.textContent = errText;
+          errorEl.hidden = false;
+          textarea.disabled = false;
+          contactInput.disabled = false;
+          submitBtn.disabled = false;
+          closeBtn.disabled = false;
+          submitBtn.textContent = 'Send note';
+          setBusy(false);
+          return;
+        }
+
+        if (typeof data.sessionToken === 'string') {
+          sessionToken = data.sessionToken;
+        }
+
+        const confirmation =
+          typeof data.reply === 'string' && data.reply.trim()
+            ? data.reply.trim()
+            : "Thanks for leaving a note! I've tucked it into Loc's inbox.";
+
+        const sentCard = document.createElement('div');
+        sentCard.className = 'note-card note-card--sent';
+        sentCard.setAttribute('role', 'status');
+
+        const sentHead = document.createElement('div');
+        sentHead.className = 'note-card__head';
+        const sentKicker = document.createElement('span');
+        sentKicker.className = 'note-card__kicker';
+        sentKicker.textContent = 'Note sent to Loc';
+        sentHead.appendChild(sentKicker);
+        sentCard.appendChild(sentHead);
+
+        const sentBody = document.createElement('p');
+        sentBody.className = 'note-card__sent-body';
+        sentBody.textContent = confirmation;
+        sentCard.appendChild(sentBody);
+
+        const sentQuote = document.createElement('p');
+        sentQuote.className = 'note-card__sent-quote';
+        sentQuote.textContent = cleanContact
+          ? `${cleanMessage}\n— Reply contact: ${cleanContact}`
+          : cleanMessage;
+        sentCard.appendChild(sentQuote);
+
+        noteForm.remove();
+        msgEl.appendChild(sentCard);
+        if (activeNoteComposer && activeNoteComposer.msgEl === msgEl) {
+          activeNoteComposer = null;
+        }
+
+        engine.setEmotion(data.emotion || 'love');
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        syncMessagesTopFade();
+        setBusy(false);
+      } catch (err) {
+        triggerEngineError();
+        const isAbort = Boolean(didTimeout || (err && typeof err === 'object' && err.name === 'AbortError'));
+        errorEl.textContent = isAbort
+          ? 'Sending timed out — please try again in a moment.'
+          : `Connection dropped before your note could be sent. Try again or email ${OWNER_EMAIL}.`;
+        errorEl.hidden = false;
+        textarea.disabled = false;
+        contactInput.disabled = false;
+        submitBtn.disabled = false;
+        closeBtn.disabled = false;
+        submitBtn.textContent = 'Send note';
+        setBusy(false);
+      } finally {
+        if (timeoutId !== null) {
+          clearTimeout(timeoutId);
+        }
+      }
+    });
+
+    if (typeof textarea.focus === 'function') {
+      textarea.focus();
     }
   }
 
@@ -1744,13 +2031,28 @@
     for (const item of items) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = mode === 'followup' ? 'chip chip--followup' : 'chip';
-      btn.dataset.q = item.prompt;
-      btn.setAttribute('data-q', item.prompt);
+      const isNoteAction = item.action === 'leave-note';
+      btn.className =
+        mode === 'followup'
+          ? 'chip chip--followup'
+          : isNoteAction
+            ? 'chip chip--note'
+            : 'chip';
+      if (isNoteAction) {
+        btn.dataset.action = 'leave-note';
+        btn.setAttribute('data-action', 'leave-note');
+      } else {
+        btn.dataset.q = item.prompt;
+        btn.setAttribute('data-q', item.prompt);
+      }
       btn.textContent = item.label;
       btn.disabled = busy;
       btn.addEventListener('click', () => {
-        void sendPrompt(item.prompt);
+        if (isNoteAction) {
+          openNoteComposer();
+        } else {
+          void sendPrompt(item.prompt);
+        }
       });
       chipsEl.appendChild(btn);
       currentChipButtons.push(btn);
@@ -1816,7 +2118,11 @@
   }
   currentChipButtons.forEach((chip) => {
     chip.addEventListener('click', () => {
-      void sendPrompt(chip.getAttribute('data-q') || chip.textContent || '');
+      if (chip.getAttribute('data-action') === 'leave-note') {
+        openNoteComposer();
+      } else {
+        void sendPrompt(chip.getAttribute('data-q') || chip.textContent || '');
+      }
     });
   });
 
@@ -1855,6 +2161,7 @@
       clearTimeout(idleResumeTimer);
       clearChatSleepyTimer();
       clearStaleRetryActions();
+      activeNoteComposer = null;
       sessionId = generateUuidV4();
       sessionToken = undefined;
       history = [];

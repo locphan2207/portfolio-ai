@@ -150,11 +150,31 @@
     .badge--positive { color: var(--mint); border-color: rgba(86, 227, 190, 0.4); }
     .badge--negative { color: var(--rose); border-color: rgba(255, 107, 147, 0.4); }
     .badge--mixed { color: var(--gold); border-color: rgba(246, 196, 83, 0.4); }
+    .badge--note { background: rgba(255, 107, 147, 0.16); color: #ffb8ce; border-color: rgba(255, 107, 147, 0.48); }
     .badge--unread { background: rgba(100, 181, 255, 0.2); color: var(--blue); border-color: transparent; }
     .session__summary {
       margin: 0 0 12px;
       font-size: 0.96rem;
       color: var(--text);
+    }
+    .session__contact {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0 0 10px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(100, 181, 255, 0.1);
+      border: 1px solid rgba(100, 181, 255, 0.26);
+      font-size: 0.8rem;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .session__contact-label {
+      color: var(--text-2);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
     }
     .session__meta {
       font-size: 0.78rem;
@@ -208,7 +228,7 @@
     <header>
       <div>
         <h1>Visitor Notes Inbox</h1>
-        <div class="sub" id="userLabel">Owner-only saved positive &amp; negative conversations</div>
+        <div class="sub" id="userLabel">Owner-only visitor notes &amp; saved positive/negative conversations</div>
       </div>
       <div>
         <a class="btn" href="/">Back to portfolio</a>
@@ -228,6 +248,7 @@
     <section id="inboxPanel" hidden>
       <div class="filters">
         <button class="filter-btn" type="button" data-sentiment="all" aria-pressed="true">All</button>
+        <button class="filter-btn" type="button" data-sentiment="notes" aria-pressed="false">Notes</button>
         <button class="filter-btn" type="button" data-sentiment="positive" aria-pressed="false">Positive</button>
         <button class="filter-btn" type="button" data-sentiment="negative" aria-pressed="false">Negative</button>
         <button class="filter-btn" type="button" data-sentiment="mixed" aria-pressed="false">Mixed</button>
@@ -304,6 +325,12 @@
 
         const badges = document.createElement('div');
         badges.className = 'badges';
+        if (s.isNote || s.kind === 'note') {
+          const noteBadge = document.createElement('span');
+          noteBadge.className = 'badge badge--note';
+          noteBadge.textContent = 'Note';
+          badges.appendChild(noteBadge);
+        }
         const sentBadge = document.createElement('span');
         sentBadge.className = `badge badge--${s.primarySentiment}`;
         sentBadge.textContent = s.primarySentiment;
@@ -370,6 +397,17 @@
         summary.className = 'session__summary';
         summary.textContent = s.summary;
         card.appendChild(summary);
+
+        if (typeof s.noteContact === 'string' && s.noteContact.trim()) {
+          const contactEl = document.createElement('div');
+          contactEl.className = 'session__contact';
+          const contactLabel = document.createElement('span');
+          contactLabel.className = 'session__contact-label';
+          contactLabel.textContent = 'Reply contact:';
+          contactEl.appendChild(contactLabel);
+          contactEl.appendChild(document.createTextNode(s.noteContact.trim()));
+          card.appendChild(contactEl);
+        }
 
         const meta = document.createElement('div');
         meta.className = 'session__meta';

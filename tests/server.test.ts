@@ -14,6 +14,9 @@ import {
 import {
   computePrimarySentiment,
   isSubstantiveSentiment,
+  matchesSessionFilter,
+  MAX_NOTE_CONTACT_CHARS,
+  sanitizeNoteContact,
   type ListSessionsQuery,
   type SaveTurnInput,
   type SessionStore,
@@ -30,13 +33,16 @@ class MockSessionStore implements SessionStore {
 
   async saveTurnIfFlagged(input: SaveTurnInput): Promise<{ saved: boolean; capped: boolean }> {
     const existing = this.docs.get(input.sessionId) ?? null;
-    const substantive = isSubstantiveSentiment(input.sentiment, input.userMessage);
+    const isNote = Boolean(input.isNote);
+    const substantive = isNote || isSubstantiveSentiment(input.sentiment, input.userMessage);
     if (!existing && !substantive) return { saved: false, capped: false };
 
     const nowIso = input.nowIso ?? new Date().toISOString();
     const sentiments = existing ? [...existing.sentiments] : [];
     if (isSubstantiveSentiment(input.sentiment, input.userMessage)) {
       sentiments.push(input.sentiment);
+    } else if (isNote && sentiments.length === 0) {
+      sentiments.push('positive');
     }
     const messages = existing ? [...existing.messages] : [];
     if (messages.length + 2 > 20) return { saved: true, capped: true };
@@ -45,6 +51,9 @@ class MockSessionStore implements SessionStore {
       { role: 'assistant', content: input.assistantReply, emotion: input.emotion, ts: nowIso },
     );
     const resolvedSentiments = sentiments.length > 0 ? sentiments : (['positive'] as const);
+    const mergedIsNote = Boolean(existing?.isNote || existing?.kind === 'note' || isNote);
+    const resolvedContact =
+      sanitizeNoteContact(input.noteContact) ?? sanitizeNoteContact(existing?.noteContact);
     this.docs.set(input.sessionId, {
       sessionId: input.sessionId,
       character: existing?.character ?? input.character,
@@ -52,6 +61,9 @@ class MockSessionStore implements SessionStore {
       updatedAt: nowIso,
       sentiments: [...resolvedSentiments],
       primarySentiment: computePrimarySentiment([...resolvedSentiments]),
+      kind: mergedIsNote ? 'note' : 'sentiment',
+      isNote: mergedIsNote,
+      ...(resolvedContact ? { noteContact: resolvedContact } : {}),
       summary: input.summary,
       messageCount: messages.length,
       messages,
@@ -61,13 +73,7 @@ class MockSessionStore implements SessionStore {
   }
 
   async listSessions(query: ListSessionsQuery = {}): Promise<StoredSession[]> {
-    return [...this.docs.values()].filter((s) => {
-      if (query.unreadOnly && s.read) return false;
-      if (query.sentiment && query.sentiment !== 'all' && s.primarySentiment !== query.sentiment) {
-        return false;
-      }
-      return true;
-    });
+    return [...this.docs.values()].filter((s) => matchesSessionFilter(s, query));
   }
 
   async updateReadStatus(sessionId: string, read: boolean): Promise<boolean> {
@@ -349,4 +355,191 @@ test('ChatRateLimiter enforces per-IP minute and global daily caps', () => {
   assert.equal(limiter.checkAndRecord('1.2.3.4').reason, 'ip_minute');
   assert.equal(limiter.checkAndRecord('5.6.7.8').allowed, true);
   assert.equal(limiter.checkAndRecord('9.9.9.9').reason, 'daily_cap');
+});
+
+test('POST /api/note validates, sanitizes, rate-limits, persists notes, and filters via /api/admin/sessions?sentiment=notes', async () => {
+  const store = new MockSessionStore();
+  const modelClient: ModelClient = {
+    configured: true,
+    async generateTurn() {
+      return {
+        reply: 'Glad you liked it!',
+        sentiment: 'positive',
+        emotion: 'love',
+        summary: 'Passive positive feedback.',
+        visual: null,
+        cards: [],
+        followUps: [],
+      };
+    },
+  };
+
+  const app = createApp({
+    config: makeTestConfig(),
+    modelClient,
+    store,
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 8, perHourLimit: 20, dailyLimit: 30 }),
+    verifyToken: async (token) => {
+      if (token === 'owner-token') {
+        return { uid: 'uid-owner', email: 'locphan2207@gmail.com', email_verified: true };
+      }
+      throw new Error('invalid token');
+    },
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', () => resolve());
+    server.once('error', reject);
+  });
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // Seed one passive positive sentiment session (not an intentional note)
+    const chatSessionId = '22222222-3333-4444-8555-666666666666';
+    const chatRes = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: chatSessionId,
+        character: 'cat',
+        messages: [{ role: 'user', content: 'Your 3D dot art is super cool!' }],
+      }),
+    });
+    assert.equal(chatRes.status, 200);
+
+    // 1. Valid intentional note with control chars in message + contact -> sanitized and persisted
+    const noteSessionId = '33333333-4444-4555-8666-777777777777';
+    const noteRes = await fetch(`${baseUrl}/api/note`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: noteSessionId,
+        character: 'reindeer',
+        message: '  Hey Loc!\u0000\u0007 Loved Meridian.\r\n\r\n\r\nLet us chat soon.  ',
+        contact: '  alice@example.com\n\t\u0000  ',
+      }),
+    });
+    assert.equal(noteRes.status, 200);
+    const noteBody = (await noteRes.json()) as {
+      ok: boolean;
+      saved: boolean;
+      emotion: string;
+      reply: string;
+      sessionToken: string;
+    };
+    assert.equal(noteBody.ok, true);
+    assert.equal(noteBody.saved, true);
+    assert.equal(noteBody.emotion, 'love');
+    assert.ok(noteBody.sessionToken.length >= 32);
+
+    const savedNote = store.docs.get(noteSessionId);
+    assert.ok(savedNote);
+    assert.equal(savedNote.isNote, true);
+    assert.equal(savedNote.kind, 'note');
+    assert.equal(savedNote.noteContact, 'alice@example.com');
+    assert.equal(savedNote.messages[0]?.content, 'Hey Loc! Loved Meridian.\n\nLet us chat soon.');
+
+    // 2. Empty note rejected (400)
+    const emptyRes = await fetch(`${baseUrl}/api/note`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: '44444444-5555-4666-8777-888888888888',
+        character: 'cat',
+        message: '   \u0000  ',
+      }),
+    });
+    assert.equal(emptyRes.status, 400);
+
+    // 3. Oversized message (> 500 chars) rejected (400)
+    const longMsgRes = await fetch(`${baseUrl}/api/note`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: '44444444-5555-4666-8777-888888888888',
+        character: 'cat',
+        message: 'x'.repeat(501),
+      }),
+    });
+    assert.equal(longMsgRes.status, 400);
+
+    // 4. Oversized contact (> 160 chars) rejected (400)
+    const longContactRes = await fetch(`${baseUrl}/api/note`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: '44444444-5555-4666-8777-888888888888',
+        character: 'cat',
+        message: 'Hello Loc!',
+        contact: 'c'.repeat(MAX_NOTE_CONTACT_CHARS + 1),
+      }),
+    });
+    assert.equal(longContactRes.status, 400);
+
+    // 5. Cross-origin note rejected (403)
+    const corsNoteRes = await fetch(`${baseUrl}/api/note`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({
+        sessionId: '44444444-5555-4666-8777-888888888888',
+        character: 'cat',
+        message: 'Cross origin hello',
+      }),
+    });
+    assert.equal(corsNoteRes.status, 403);
+
+    // 6. Reusing existing note sessionId without sessionToken is blocked (403)
+    const hijackNoteRes = await fetch(`${baseUrl}/api/note`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: noteSessionId,
+        character: 'cat',
+        message: 'Hijack attempt',
+      }),
+    });
+    assert.equal(hijackNoteRes.status, 403);
+
+    // 7. Admin notes filter returns only intentional notes; all returns both
+    const allAdminRes = await fetch(`${baseUrl}/api/admin/sessions?sentiment=all`, {
+      headers: { Authorization: 'Bearer owner-token' },
+    });
+    assert.equal(allAdminRes.status, 200);
+    const allAdminBody = (await allAdminRes.json()) as { sessions: StoredSession[] };
+    assert.equal(allAdminBody.sessions.length, 2);
+
+    const notesAdminRes = await fetch(`${baseUrl}/api/admin/sessions?sentiment=notes`, {
+      headers: { Authorization: 'Bearer owner-token' },
+    });
+    assert.equal(notesAdminRes.status, 200);
+    const notesAdminBody = (await notesAdminRes.json()) as { sessions: StoredSession[] };
+    assert.equal(notesAdminBody.sessions.length, 1);
+    assert.equal(notesAdminBody.sessions[0]?.sessionId, noteSessionId);
+    assert.equal(notesAdminBody.sessions[0]?.noteContact, 'alice@example.com');
+
+    // 8. Rate limiter triggers 429 on /api/note once per-IP minute budget is exceeded
+    let hitRateLimit = false;
+    for (let i = 0; i < 6; i += 1) {
+      const r = await fetch(`${baseUrl}/api/note`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          sessionId: `55555555-6666-4777-8888-99999999990${i}`,
+          character: 'cat',
+          message: `Note #${i}`,
+        }),
+      });
+      if (r.status === 429) {
+        hitRateLimit = true;
+        assert.ok(r.headers.get('retry-after'));
+        break;
+      }
+    }
+    assert.equal(hitRateLimit, true);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

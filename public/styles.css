@@ -918,9 +918,159 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
   color: #cfe0f8;
   animation: chipIn 220ms var(--ease) both;
 }
+.chip--note {
+  border-color: rgba(255, 107, 147, 0.28);
+  color: #ffd7e3;
+}
+.chip--note:hover:not(:disabled) {
+  border-color: rgba(255, 107, 147, 0.58);
+  color: #fff2f6;
+}
 @keyframes chipIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Inline Leave Loc a Note Card ── */
+.note-card {
+  width: min(540px, 100%);
+  padding: 13px 15px 14px;
+  border-radius: 15px;
+  background: rgba(11, 16, 26, 0.86);
+  border: 1px solid rgba(255, 107, 147, 0.28);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.note-card--sent {
+  border-color: rgba(86, 227, 190, 0.36);
+  background: rgba(10, 19, 25, 0.84);
+}
+.note-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.note-card__kicker {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ff9bb8;
+}
+.note-card--sent .note-card__kicker {
+  color: var(--mint);
+}
+.note-card__close {
+  font-size: 0.74rem;
+  color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: color 160ms ease, border-color 160ms ease;
+}
+.note-card__close:hover {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+.note-card__close:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.note-card__textarea,
+.note-card__contact {
+  width: 100%;
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  line-height: 1.48;
+  color: var(--text);
+  background: rgba(5, 8, 15, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 11px;
+  padding: 9px 11px;
+  outline: none;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.note-card__textarea {
+  resize: vertical;
+  min-height: 76px;
+  max-height: 180px;
+}
+.note-card__textarea::placeholder,
+.note-card__contact::placeholder {
+  color: #6c778b;
+}
+.note-card__textarea:focus,
+.note-card__contact:focus {
+  border-color: rgba(255, 107, 147, 0.56);
+  box-shadow: 0 0 0 3px rgba(255, 107, 147, 0.12);
+}
+.note-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.note-card__count {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--dim);
+}
+.note-card__submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 560;
+  color: #070a10;
+  background: #ffb8ce;
+  transition: background 180ms ease, transform 180ms var(--ease), opacity 180ms ease;
+}
+.note-card__submit:hover:not(:disabled) {
+  background: #ffd0de;
+  transform: translateY(-1px);
+}
+.note-card__submit:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.note-card__submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+.note-card__error {
+  font-size: 0.79rem;
+  line-height: 1.42;
+  color: #ffdce6;
+  background: rgba(255, 107, 147, 0.14);
+  border: 1px solid rgba(255, 107, 147, 0.38);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+.note-card__error[hidden] { display: none; }
+.note-card__sent-body {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.54;
+  color: #e4f5ef;
+}
+.note-card__sent-quote {
+  margin: 0;
+  padding: 8px 11px;
+  border-left: 2px solid rgba(86, 227, 190, 0.52);
+  background: rgba(86, 227, 190, 0.06);
+  border-radius: 0 9px 9px 0;
+  font-size: 0.84rem;
+  line-height: 1.46;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .footer-note {
