@@ -7,13 +7,17 @@ import {
   isSubstantiveSentiment,
   MAX_NOTE_CONTACT_CHARS,
   sanitizeNoteContact,
+  SESSION_TOPICS,
   signSessionToken,
   UUID_V4_REGEX,
   verifySessionToken,
+  VISITOR_EMOTIONS,
   type CharacterId,
   type Emotion,
   type Sentiment,
   type SessionStore,
+  type SessionTopic,
+  type VisitorEmotion,
 } from './store.js';
 
 export const CHAT_VISUALS = [
@@ -42,6 +46,8 @@ export interface ModelTurnOutput {
   reply: string;
   sentiment: Sentiment;
   emotion: Emotion;
+  visitorEmotion?: VisitorEmotion;
+  topic?: SessionTopic;
   summary: string;
   visual: ChatVisual | null;
   cards: ChatCard[];
@@ -124,6 +130,8 @@ const ModelOutputSchema = z.object({
   reply: z.string().min(1),
   sentiment: z.enum(SENTIMENTS).default('neutral'),
   emotion: z.enum(EMOTIONS).default('neutral'),
+  visitorEmotion: z.enum(VISITOR_EMOTIONS).optional().default('normal'),
+  topic: z.enum(SESSION_TOPICS).optional().default('casual'),
   summary: z.string().default(''),
   visual: z.string().nullable().optional().default(null),
   cards: z
@@ -145,6 +153,8 @@ const VERTEX_RESPONSE_SCHEMA: Schema = {
     reply: { type: Type.STRING },
     sentiment: { type: Type.STRING, enum: [...SENTIMENTS] },
     emotion: { type: Type.STRING, enum: [...EMOTIONS] },
+    visitorEmotion: { type: Type.STRING, enum: [...VISITOR_EMOTIONS] },
+    topic: { type: Type.STRING, enum: [...SESSION_TOPICS] },
     summary: { type: Type.STRING },
     visual: { type: Type.STRING, enum: [...CHAT_VISUALS], nullable: true },
     cards: {
@@ -165,7 +175,17 @@ const VERTEX_RESPONSE_SCHEMA: Schema = {
       items: { type: Type.STRING },
     },
   },
-  required: ['reply', 'sentiment', 'emotion', 'summary', 'visual', 'cards', 'followUps'],
+  required: [
+    'reply',
+    'sentiment',
+    'emotion',
+    'visitorEmotion',
+    'topic',
+    'summary',
+    'visual',
+    'cards',
+    'followUps',
+  ],
 };
 
 export function loadSystemInstruction(rootDir: string): string {
@@ -209,6 +229,8 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
         "Hmm, I tripped over my own dots for a second. Ask me again about Loc's work at Google, Smarkets, or his side projects—or reach him at `locphan2207@gmail.com`.",
       sentiment: 'neutral',
       emotion: 'surprised',
+      visitorEmotion: 'normal',
+      topic: 'casual',
       summary: 'Fallback response after malformed model output.',
       visual: null,
       cards: [],
@@ -235,6 +257,8 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
     reply: data.reply.trim().slice(0, MAX_ASSISTANT_REPLY_CHARS),
     sentiment: data.sentiment,
     emotion: data.emotion,
+    visitorEmotion: data.visitorEmotion,
+    topic: data.topic,
     summary: data.summary.trim().slice(0, 240),
     visual: cleanVisual,
     cards: cleanCards,
@@ -256,6 +280,8 @@ export function buildSafetyDeescalationOutput(): ModelTurnOutput {
       "I keep things respectful here, so I won't engage with harsh language. If you have constructive feedback or genuine questions about Loc's engineering work or side projects, I'm happy to help — or you can reach him at `locphan2207@gmail.com`.",
     sentiment: 'negative',
     emotion: 'neutral',
+    visitorEmotion: 'hate',
+    topic: 'feedback',
     summary: 'Visitor message triggered safety de-escalation response.',
     visual: null,
     cards: [],
@@ -462,6 +488,25 @@ export class ChatService {
       }
     }
 
+    if (this.store.enabled) {
+      try {
+        await this.store.recordSessionSummary({
+          sessionId,
+          character,
+          sentiment: modelOutput.sentiment,
+          visitorEmotion: modelOutput.visitorEmotion ?? 'normal',
+          topic: Boolean(isNote) ? 'note' : (modelOutput.topic ?? 'casual'),
+          summary: modelOutput.summary,
+          isNote: Boolean(isNote),
+          noteContact: cleanNoteContact,
+          flagged: shouldSave,
+          timeZone: this.config.digestTimeZone,
+        });
+      } catch (err) {
+        console.error('Failed to record session summary:', err);
+      }
+    }
+
     const issuedToken = signSessionToken(sessionId, this.config.sessionHmacSecret);
 
     return {
@@ -526,6 +571,7 @@ export class ChatService {
         : "Thanks for leaving a note! I've tucked it into Loc's inbox so he can read it directly."
       : "Thanks for the note! The inbox isn't connected in this local preview, so you can also email Loc directly at locphan2207@gmail.com.";
 
+    const noteSummary = buildNoteSummary(cleanMessage, cleanContact);
     let saved = false;
     if (this.store.enabled) {
       try {
@@ -536,7 +582,7 @@ export class ChatService {
           assistantReply: reply,
           sentiment: 'positive',
           emotion: 'love',
-          summary: buildNoteSummary(cleanMessage, cleanContact),
+          summary: noteSummary,
           isNote: true,
           noteContact: cleanContact,
         });
@@ -547,6 +593,23 @@ export class ChatService {
           502,
           'Could not save your note right now. Please try again or email Loc directly at locphan2207@gmail.com.',
         );
+      }
+
+      try {
+        await this.store.recordSessionSummary({
+          sessionId,
+          character,
+          sentiment: 'positive',
+          visitorEmotion: 'love',
+          topic: 'note',
+          summary: noteSummary,
+          isNote: true,
+          noteContact: cleanContact,
+          flagged: saved,
+          timeZone: this.config.digestTimeZone,
+        });
+      } catch (err) {
+        console.error('Failed to record note summary:', err);
       }
     }
 

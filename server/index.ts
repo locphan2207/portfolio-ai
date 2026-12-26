@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
@@ -15,13 +16,21 @@ import {
 } from './chat.js';
 import { loadConfig, type AppConfig } from './config.js';
 import {
+  buildDailyMetricsReport,
+  DailyDigestService,
+  GmailSmtpMailer,
+  type DigestMailer,
+} from './digest.js';
+import {
   ChatRateLimiter,
   extractClientIp,
   isSameOriginRequest,
 } from './rate-limit.js';
 import {
+  DATE_KEY_REGEX,
   DisabledSessionStore,
   FirestoreSessionStore,
+  formatDateKey,
   UUID_V4_REGEX,
   type AdminSessionFilter,
   type SessionStore,
@@ -31,6 +40,7 @@ export interface CreateAppOptions {
   config?: AppConfig;
   modelClient?: ModelClient;
   store?: SessionStore;
+  digestMailer?: DigestMailer;
   rateLimiter?: ChatRateLimiter;
   verifyToken?: TokenVerifier;
   systemInstruction?: string;
@@ -39,6 +49,20 @@ export interface CreateAppOptions {
 const PatchSessionSchema = z.object({
   read: z.boolean(),
 });
+
+function hasValidCronSecret(req: Request, expectedSecret: string | null): boolean {
+  if (!expectedSecret) return false;
+  const authHeader = req.get('authorization') ?? '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const headerSecret = (req.get('x-cron-secret') ?? '').trim();
+  const provided = bearer || headerSecret;
+  if (!provided) return false;
+
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expectedSecret, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export function createApp(options: CreateAppOptions = {}): Express {
   const config = options.config ?? loadConfig();
@@ -64,6 +88,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
       : new DisabledSessionStore());
 
   const modelClient: ModelClient = options.modelClient ?? new VertexModelClient(config);
+  const digestMailer: DigestMailer =
+    options.digestMailer ?? new GmailSmtpMailer(config.gmailUser, config.gmailAppPassword);
+  const digestService = new DailyDigestService(store, digestMailer);
   const rateLimiter =
     options.rateLimiter ?? new ChatRateLimiter({ dailyLimit: config.dailyChatLimit });
   const chatService = new ChatService(config, modelClient, store, options.systemInstruction);
@@ -73,6 +100,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       ok: true,
       aiConfigured: modelClient.configured,
       storeConfigured: store.enabled,
+      digestConfigured: digestMailer.configured && Boolean(config.cronSecret),
     });
   });
 
@@ -261,6 +289,75 @@ export function createApp(options: CreateAppOptions = {}): Express {
     } catch (err) {
       console.error('Admin delete session error:', err);
       res.status(500).json({ error: 'Failed to delete session.' });
+    }
+  });
+
+  app.get('/api/admin/metrics', ownerAuth, async (req: Request, res: Response) => {
+    if (!store.enabled) {
+      res.status(503).json({ error: 'Session store is not configured yet.' });
+      return;
+    }
+
+    const rawDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+    const dateKey = rawDate || formatDateKey(new Date(), config.digestTimeZone);
+    if (!DATE_KEY_REGEX.test(dateKey)) {
+      res.status(400).json({ error: 'Invalid date format (expected YYYY-MM-DD).' });
+      return;
+    }
+
+    try {
+      const [sessions, digestRecord] = await Promise.all([
+        store.listSessionSummariesByDate(dateKey),
+        store.getDailyDigest(dateKey),
+      ]);
+      const report = buildDailyMetricsReport(dateKey, sessions, config.digestTimeZone);
+      res.json({
+        report,
+        digestSentAt: digestRecord?.sentAt ?? null,
+      });
+    } catch (err) {
+      console.error('Admin metrics error:', err);
+      res.status(500).json({ error: 'Failed to load daily metrics.' });
+    }
+  });
+
+  app.post('/api/cron/daily-digest', async (req: Request, res: Response) => {
+    if (!config.cronSecret) {
+      res.status(503).json({ error: 'Daily digest cron secret is not configured.' });
+      return;
+    }
+    if (!hasValidCronSecret(req, config.cronSecret)) {
+      res.status(401).json({ error: 'Unauthorized cron request.' });
+      return;
+    }
+    if (!store.enabled) {
+      res.status(503).json({ error: 'Session store is not configured yet.' });
+      return;
+    }
+    if (!digestMailer.configured) {
+      res.status(503).json({ error: 'Gmail SMTP mailer is not configured yet.' });
+      return;
+    }
+
+    const rawDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+    const dateKey = rawDate || formatDateKey(new Date(), config.digestTimeZone);
+    if (!DATE_KEY_REGEX.test(dateKey)) {
+      res.status(400).json({ error: 'Invalid date format (expected YYYY-MM-DD).' });
+      return;
+    }
+    const force = req.query.force === 'true' || req.query.force === '1';
+
+    try {
+      const result = await digestService.runDailyDigest({
+        dateKey,
+        timeZone: config.digestTimeZone,
+        recipient: config.digestRecipient,
+        force,
+      });
+      res.json(result);
+    } catch (err) {
+      console.error('Daily digest error:', err);
+      res.status(500).json({ error: 'Failed to run daily digest.' });
     }
   });
 

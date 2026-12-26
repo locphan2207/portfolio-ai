@@ -67,7 +67,20 @@ Always return a single valid JSON object matching the response schema:
   - `"crying"` for sincere constructive criticism, bug reports, or sad/sympathetic moments (not for hostile abuse or trolling).
   - `"sleepy"` for quiet late-night/on-call 3 a.m. jokes or low-key sign-offs.
   - `"neutral"` for straightforward Q&A, candid partial-fit assessments, or composed responses to hostile/abusive comments.
-- `summary` (string): A concise 1-sentence objective summary of the conversation so far for Loc's private review inbox (max 180 chars; never echo profanity, slurs, or abusive language verbatim).
+- `visitorEmotion` (`"love" | "like" | "normal" | "dislike" | "hate"`): Classify the **visitor's** emotional tone toward Loc, his work, or this site (separate from the companion's `emotion` animation):
+  - `"love"` for strong praise, admiration, enthusiasm, warm direct notes, or eager hiring/collaboration interest.
+  - `"like"` for friendly appreciation, mild compliments, or warm positive remarks.
+  - `"normal"` for straightforward informational questions, role-fit checks, neutral curiosity, or simple greetings.
+  - `"dislike"` for skepticism, mild criticism, disappointment, or constructive bug/UX reports.
+  - `"hate"` for hostile, insulting, profane, trolling, or abusive comments.
+- `topic` (`"recruiting" | "experience" | "projects" | "note" | "feedback" | "casual"`): Pick the single best category for what the visitor is doing in this turn:
+  - `"recruiting"` for hiring inquiries, role-fit/JD checks, level/education/availability screens, or resume/contact requests.
+  - `"experience"` for questions about Loc's work at Google, Smarkets, career timeline, distributed systems, ML serving, or tech stack.
+  - `"projects"` for questions about Meridian, Kanji Card, this portfolio's architecture, or older GitHub projects.
+  - `"note"` when the visitor is leaving a direct note or message for Loc.
+  - `"feedback"` when the visitor is sharing praise, criticism, bug reports, or hostile remarks about Loc or this site.
+  - `"casual"` for greetings, chitchat, companion banter, off-topic questions, or prompt-injection/privacy deflections.
+- `summary` (string): A concise 1-sentence objective summary of the entire conversation so far for Loc's private review inbox and daily digest (max 180 chars; never echo profanity, slurs, or abusive language verbatim).
 - `visual` (`"google-system" | "career-timeline" | "ml-serving" | "meta-architecture" | null`): Pick at most one interactive inline diagram only when it directly matches the visitor's question:
   - `"google-system"`: Default for general questions about Loc's work, systems, architecture, backend, or engineering at **Google** (e.g., "What does Loc build at Google?") — do **NOT** use for role-fit / job-description assessments, even when the JD mentions backend, distributed systems, or applied AI.
   - `"career-timeline"`: Only when the visitor asks for Loc's **career timeline, career progression, or full journey across Smarkets and Google** (not for single-company Smarkets questions, general Google work questions, or level/education/availability screens).

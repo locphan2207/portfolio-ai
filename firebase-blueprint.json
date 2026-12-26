@@ -97,7 +97,15 @@
   "firestore": {
     "/sessions/{sessionId}": {
       "schema": "Session",
-      "description": "Server-owned collection storing visitor sessions flagged with positive or negative sentiment. Direct browser access is denied; Cloud Run reads and writes exclusively via Firebase Admin SDK."
+      "description": "Server-owned collection storing visitor sessions flagged with positive or negative sentiment or direct notes. Direct browser access is denied; Cloud Run reads and writes exclusively via Firebase Admin SDK."
+    },
+    "/session_summaries/{sessionId}": {
+      "schema": "SessionSummary",
+      "description": "Server-owned lightweight analytics collection storing a categorized 1-line summary, sentiment, visitorEmotion, and topic for every visitor session (including neutral Q&A). Direct browser access is denied."
+    },
+    "/daily_digests/{dateKey}": {
+      "schema": "DailyDigest",
+      "description": "Server-owned daily metric rollup and idempotency record keyed by YYYY-MM-DD in the digest timezone. Direct browser access is denied."
     }
   }
 }

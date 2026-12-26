@@ -23,6 +23,11 @@ export interface AppConfig {
   adminEmail: string;
   dailyChatLimit: number;
   sessionHmacSecret: string;
+  digestTimeZone: string;
+  digestRecipient: string;
+  gmailUser: string | null;
+  gmailAppPassword: string | null;
+  cronSecret: string | null;
   firebaseWebConfig: FirebaseWebConfig | null;
   rootDir: string;
 }
@@ -112,6 +117,12 @@ export function loadConfig(rootDir = process.cwd()): AppConfig {
   const sessionHmacSecret =
     process.env.SESSION_HMAC_SECRET?.trim() ||
     crypto.createHash('sha256').update(`${projectId ?? 'local'}:portfolio-ai-session-key`).digest('hex');
+  const digestTimeZone = process.env.DIGEST_TIMEZONE?.trim() || 'America/Los_Angeles';
+  const digestRecipient = (process.env.DIGEST_RECIPIENT?.trim() || adminEmail).toLowerCase();
+  const gmailAppPassword = process.env.GMAIL_APP_PASSWORD?.trim() || null;
+  const gmailUser =
+    process.env.GMAIL_USER?.trim() || (gmailAppPassword ? adminEmail : null);
+  const cronSecret = process.env.CRON_SECRET?.trim() || null;
 
   return {
     port,
@@ -124,6 +135,11 @@ export function loadConfig(rootDir = process.cwd()): AppConfig {
     adminEmail,
     dailyChatLimit,
     sessionHmacSecret,
+    digestTimeZone,
+    digestRecipient,
+    gmailUser,
+    gmailAppPassword,
+    cronSecret,
     firebaseWebConfig,
     rootDir,
   };

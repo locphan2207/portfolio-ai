@@ -15,20 +15,35 @@ import {
   type ModelTurnOutput,
 } from '../server/chat.js';
 import {
+  buildDailyMetricsReport,
+  renderDailyDigestEmail,
+  type DigestEmailPayload,
+  type DigestMailer,
+} from '../server/digest.js';
+import {
   computePrimarySentiment,
+  computePrimaryTopic,
+  computePrimaryVisitorEmotion,
+  formatDateKey,
   isSubstantiveSentiment,
   matchesSessionFilter,
   MAX_NOTE_CONTACT_CHARS,
+  mergeSessionSummaryRecord,
   sanitizeNoteContact,
+  type DailyDigestRecord,
   type ListSessionsQuery,
+  type RecordSessionSummaryInput,
   type SaveTurnInput,
   type SessionStore,
+  type SessionSummaryRecord,
   type StoredSession,
 } from '../server/store.js';
 
 class MockSessionStore implements SessionStore {
   readonly enabled = true;
   readonly docs = new Map<string, StoredSession>();
+  readonly summaries = new Map<string, SessionSummaryRecord>();
+  readonly digests = new Map<string, DailyDigestRecord>();
 
   async hasSession(sessionId: string): Promise<boolean> {
     return this.docs.has(sessionId);
@@ -75,6 +90,26 @@ class MockSessionStore implements SessionStore {
     return { saved: true, capped: false };
   }
 
+  async recordSessionSummary(input: RecordSessionSummaryInput): Promise<void> {
+    const existing = this.summaries.get(input.sessionId) ?? null;
+    const merged = mergeSessionSummaryRecord(existing, input);
+    this.summaries.set(input.sessionId, merged);
+  }
+
+  async listSessionSummariesByDate(dateKey: string): Promise<SessionSummaryRecord[]> {
+    return [...this.summaries.values()]
+      .filter((s) => s.dateKey === dateKey)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async getDailyDigest(dateKey: string): Promise<DailyDigestRecord | null> {
+    return this.digests.get(dateKey) ?? null;
+  }
+
+  async saveDailyDigest(record: DailyDigestRecord): Promise<void> {
+    this.digests.set(record.dateKey, record);
+  }
+
   async listSessions(query: ListSessionsQuery = {}): Promise<StoredSession[]> {
     return [...this.docs.values()].filter((s) => matchesSessionFilter(s, query));
   }
@@ -91,7 +126,7 @@ class MockSessionStore implements SessionStore {
   }
 }
 
-function makeTestConfig(): AppConfig {
+function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     port: 0,
     host: '127.0.0.1',
@@ -103,8 +138,14 @@ function makeTestConfig(): AppConfig {
     adminEmail: 'locphan2207@gmail.com',
     dailyChatLimit: 1000,
     sessionHmacSecret: 'test-hmac-secret',
+    digestTimeZone: 'America/Los_Angeles',
+    digestRecipient: 'locphan2207@gmail.com',
+    gmailUser: 'locphan2207@gmail.com',
+    gmailAppPassword: 'test-app-password',
+    cronSecret: 'test-cron-secret',
     firebaseWebConfig: null,
     rootDir: process.cwd(),
+    ...overrides,
   };
 }
 
@@ -638,9 +679,254 @@ test('isSafetyBlockedResponse detects safety blocks and buildSafetyDeescalationO
   const fallback = buildSafetyDeescalationOutput();
   assert.equal(fallback.sentiment, 'negative');
   assert.equal(fallback.emotion, 'neutral');
+  assert.equal(fallback.visitorEmotion, 'hate');
+  assert.equal(fallback.topic, 'feedback');
   assert.equal(fallback.visual, null);
   assert.deepEqual(fallback.cards, []);
   assert.deepEqual(fallback.followUps, []);
   assert.match(fallback.reply, /respectful/i);
   assert.match(fallback.reply, /locphan2207@gmail\.com/);
+});
+
+test('analytics helpers compute primary visitorEmotion, topic, daily report counts, and safe HTML digest', () => {
+  assert.equal(computePrimaryVisitorEmotion(['normal', 'normal']), 'normal');
+  assert.equal(computePrimaryVisitorEmotion(['normal', 'like', 'love']), 'love');
+  assert.equal(computePrimaryVisitorEmotion(['normal', 'like', 'like', 'love']), 'like');
+  assert.equal(computePrimaryVisitorEmotion(['normal', 'hate']), 'hate');
+
+  assert.equal(computePrimaryTopic(['casual', 'recruiting'], false), 'recruiting');
+  assert.equal(computePrimaryTopic(['casual', 'projects', 'projects', 'experience'], false), 'projects');
+  assert.equal(computePrimaryTopic(['experience'], true), 'note');
+
+  const dateKey = '2026-12-26';
+  const neutralSession = mergeSessionSummaryRecord(null, {
+    sessionId: 'aaaaaaaa-1111-4111-8111-111111111111',
+    character: 'cat',
+    sentiment: 'neutral',
+    visitorEmotion: 'normal',
+    topic: 'experience',
+    summary: 'Asked about Google distributed SQL migration.',
+    flagged: false,
+    nowIso: '2026-12-26T18:00:00.000Z',
+  });
+  const noteSession = mergeSessionSummaryRecord(null, {
+    sessionId: 'bbbbbbbb-2222-4222-8222-222222222222',
+    character: 'reindeer',
+    sentiment: 'positive',
+    visitorEmotion: 'love',
+    topic: 'note',
+    summary: 'Recruiter <script>alert(1)</script> asking about roles.',
+    isNote: true,
+    noteContact: 'jane@acme.com',
+    flagged: true,
+    nowIso: '2026-12-26T19:00:00.000Z',
+  });
+
+  const report = buildDailyMetricsReport(dateKey, [neutralSession, noteSession], 'America/Los_Angeles');
+  assert.equal(report.totalSessions, 2);
+  assert.equal(report.totalTurns, 2);
+  assert.equal(report.notesCount, 1);
+  assert.equal(report.flaggedCount, 1);
+  assert.equal(report.sentimentCounts.neutral, 1);
+  assert.equal(report.sentimentCounts.positive, 1);
+  assert.equal(report.emotionCounts.normal, 1);
+  assert.equal(report.emotionCounts.love, 1);
+  assert.equal(report.topicCounts.experience, 1);
+  assert.equal(report.topicCounts.note, 1);
+  assert.equal(report.characterCounts.cat, 1);
+  assert.equal(report.characterCounts.reindeer, 1);
+  // Notes are prioritized first in the summary list
+  assert.equal(report.sessions[0]?.sessionId, noteSession.sessionId);
+
+  const email = renderDailyDigestEmail(report);
+  assert.match(email.subject, /2026-12-26/);
+  assert.match(email.subject, /2 sessions/);
+  assert.match(email.subject, /1 note/);
+  assert.match(email.text, /jane@acme\.com/);
+  assert.ok(!email.html.includes('<script>'));
+  assert.ok(email.html.includes('&lt;script&gt;'));
+});
+
+test('POST /api/chat records neutral session summaries without flagging inbox, and /api/cron/daily-digest skips 0-session days, emails once, and enforces CRON_SECRET', async () => {
+  const store = new MockSessionStore();
+  const sentEmails: DigestEmailPayload[] = [];
+  const mailer: DigestMailer = {
+    configured: true,
+    async send(payload) {
+      sentEmails.push(payload);
+    },
+  };
+
+  let nextReply: ModelTurnOutput = {
+    reply: 'Loc builds distributed systems and applied AI tools at Google.',
+    sentiment: 'neutral',
+    emotion: 'neutral',
+    visitorEmotion: 'normal',
+    topic: 'experience',
+    summary: 'Visitor asked about Loc’s work at Google.',
+    visual: 'google-system',
+    cards: [],
+    followUps: ['Show me Loc’s side projects'],
+  };
+
+  const modelClient: ModelClient = {
+    configured: true,
+    async generateTurn() {
+      return nextReply;
+    },
+  };
+
+  const app = createApp({
+    config: makeTestConfig(),
+    modelClient,
+    store,
+    digestMailer: mailer,
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 20, perHourLimit: 40, dailyLimit: 100 }),
+    verifyToken: async (token) => {
+      if (token === 'owner-token') {
+        return { uid: 'uid-owner', email: 'locphan2207@gmail.com', email_verified: true };
+      }
+      throw new Error('invalid token');
+    },
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', () => resolve());
+    server.once('error', reject);
+  });
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const todayKey = formatDateKey(new Date(), 'America/Los_Angeles');
+
+  try {
+    // 1. Unauthorized cron call is rejected with 401
+    const unauthCron = await fetch(`${baseUrl}/api/cron/daily-digest`, { method: 'POST' });
+    assert.equal(unauthCron.status, 401);
+
+    // 2. Authorized cron call on 0-session day skips sending email
+    const emptyCron = await fetch(`${baseUrl}/api/cron/daily-digest?date=${todayKey}`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-cron-secret' },
+    });
+    assert.equal(emptyCron.status, 200);
+    const emptyBody = (await emptyCron.json()) as { sent: boolean; skipped: boolean; reason: string };
+    assert.equal(emptyBody.sent, false);
+    assert.equal(emptyBody.skipped, true);
+    assert.equal(emptyBody.reason, 'no_sessions');
+    assert.equal(sentEmails.length, 0);
+
+    // 3. Neutral chat turn: shouldSave stays false (not in /sessions), but IS recorded in session_summaries
+    const neutralRes = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: '33333333-4444-4555-8666-777777777777',
+        character: 'cat',
+        messages: [{ role: 'user', content: 'What does Loc build at Google?' }],
+      }),
+    });
+    assert.equal(neutralRes.status, 200);
+    const neutralBody = (await neutralRes.json()) as { shouldSave: boolean };
+    assert.equal(neutralBody.shouldSave, false);
+    assert.equal(store.docs.size, 0);
+    assert.equal(store.summaries.size, 1);
+
+    // 4. Positive/recruiting chat turn + visitor note
+    nextReply = {
+      reply: 'Thanks! Loc is open to the right L4 engineering opportunities.',
+      sentiment: 'positive',
+      emotion: 'love',
+      visitorEmotion: 'love',
+      topic: 'recruiting',
+      summary: 'Recruiter praised the portfolio and asked about hiring availability.',
+      visual: null,
+      cards: [],
+      followUps: [],
+    };
+    const posRes = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: '44444444-5555-4666-8777-888888888888',
+        character: 'reindeer',
+        messages: [{ role: 'user', content: 'Love your portfolio! Are you open to new roles?' }],
+      }),
+    });
+    assert.equal(posRes.status, 200);
+
+    const noteRes = await fetch(`${baseUrl}/api/note`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        sessionId: '55555555-6666-4777-8888-999999999999',
+        character: 'cat',
+        message: 'Would love to chat about a backend role.',
+        contact: 'alex@company.com',
+      }),
+    });
+    assert.equal(noteRes.status, 200);
+
+    // 5. GET /api/admin/metrics returns categorized counts for today
+    const metricsRes = await fetch(`${baseUrl}/api/admin/metrics?date=${todayKey}`, {
+      headers: { Authorization: 'Bearer owner-token' },
+    });
+    assert.equal(metricsRes.status, 200);
+    const metricsBody = (await metricsRes.json()) as {
+      report: {
+        totalSessions: number;
+        notesCount: number;
+        sentimentCounts: Record<string, number>;
+        emotionCounts: Record<string, number>;
+        topicCounts: Record<string, number>;
+      };
+      digestSentAt: string | null;
+    };
+    assert.equal(metricsBody.report.totalSessions, 3);
+    assert.equal(metricsBody.report.notesCount, 1);
+    assert.equal(metricsBody.report.sentimentCounts.neutral, 1);
+    assert.equal(metricsBody.report.sentimentCounts.positive, 2);
+    assert.equal(metricsBody.report.emotionCounts.normal, 1);
+    assert.equal(metricsBody.report.emotionCounts.love, 2);
+    assert.equal(metricsBody.report.topicCounts.experience, 1);
+    assert.equal(metricsBody.report.topicCounts.recruiting, 1);
+    assert.equal(metricsBody.report.topicCounts.note, 1);
+    assert.equal(metricsBody.digestSentAt, null);
+
+    // 6. Trigger daily digest -> sends 1 email
+    const digestRes = await fetch(`${baseUrl}/api/cron/daily-digest?date=${todayKey}`, {
+      method: 'POST',
+      headers: { 'X-Cron-Secret': 'test-cron-secret' },
+    });
+    assert.equal(digestRes.status, 200);
+    const digestBody = (await digestRes.json()) as { sent: boolean; skipped: boolean };
+    assert.equal(digestBody.sent, true);
+    assert.equal(digestBody.skipped, false);
+    assert.equal(sentEmails.length, 1);
+    assert.equal(sentEmails[0]?.to, 'locphan2207@gmail.com');
+    assert.match(sentEmails[0]?.subject ?? '', /3 sessions/);
+
+    // 7. Duplicate trigger on same day is skipped idempotently
+    const dupRes = await fetch(`${baseUrl}/api/cron/daily-digest?date=${todayKey}`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-cron-secret' },
+    });
+    assert.equal(dupRes.status, 200);
+    const dupBody = (await dupRes.json()) as { sent: boolean; skipped: boolean; reason: string };
+    assert.equal(dupBody.sent, false);
+    assert.equal(dupBody.skipped, true);
+    assert.equal(dupBody.reason, 'already_sent');
+    assert.equal(sentEmails.length, 1);
+
+    // 8. ?force=true allows explicit resend
+    const forceRes = await fetch(`${baseUrl}/api/cron/daily-digest?date=${todayKey}&force=true`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-cron-secret' },
+    });
+    assert.equal(forceRes.status, 200);
+    assert.equal(sentEmails.length, 2);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

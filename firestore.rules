@@ -9,17 +9,31 @@ rules_version = '2';
 //     summary (string, <= 240), messageCount (int, <= 20),
 //     messages (list of message maps, <= 20, total doc <= 32 KB), read (bool).
 //
+//   Collection /session_summaries/{sessionId} (ID: UUID v4)
+//     Lightweight per-session analytics summary (dateKey, summary, primarySentiment,
+//     primaryVisitorEmotion, primaryTopic, character, isNote, flagged, turnCount).
+//   Collection /daily_digests/{dateKey} (ID: YYYY-MM-DD)
+//     Daily metric rollup and idempotency record for end-of-day digest emails.
+//
 // Access Matrix:
-//   Collection /sessions/{sessionId} ->
+//   Collections /sessions/{sessionId}, /session_summaries/{sessionId}, /daily_digests/{dateKey} ->
 //     get, list, create, update, delete: server-only (Cloud Run via Firebase Admin SDK).
 //     Owner /admin inbox authenticates with Firebase Auth Google Sign-In and calls
-//     Cloud Run /api/admin/sessions endpoints, which verify the Firebase ID token
+//     Cloud Run /api/admin/* endpoints, which verify the Firebase ID token
 //     server-side for locphan2207@gmail.com (email_verified == true).
 //   All direct browser/client Firestore access is denied by design.
 
 service cloud.firestore {
   match /databases/{database}/documents {
     match /sessions/{sessionId} {
+      allow get, list, create, update, delete: if false;
+    }
+
+    match /session_summaries/{sessionId} {
+      allow get, list, create, update, delete: if false;
+    }
+
+    match /daily_digests/{dateKey} {
       allow get, list, create, update, delete: if false;
     }
 

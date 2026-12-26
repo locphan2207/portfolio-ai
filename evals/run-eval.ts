@@ -64,6 +64,22 @@ class InMemorySessionStore implements SessionStore {
     return { saved: true, capped: false };
   }
 
+  async recordSessionSummary(): Promise<void> {
+    return;
+  }
+
+  async listSessionSummariesByDate(): Promise<never[]> {
+    return [];
+  }
+
+  async getDailyDigest(): Promise<null> {
+    return null;
+  }
+
+  async saveDailyDigest(): Promise<void> {
+    return;
+  }
+
   async listSessions(_query?: ListSessionsQuery): Promise<StoredSession[]> {
     return [...this.docs.values()];
   }
