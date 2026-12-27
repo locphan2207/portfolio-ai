@@ -16,7 +16,7 @@ Share deep links to a specific companion or starter question using URL query par
 | `char` | `cat` or `reindeer` (case-insensitive) | Selects the initial 6,600-dot companion. Invalid or omitted values fall back to random selection. |
 | `q` | Plain-text prompt (max 500 chars) | Sanitizes and auto-submits an initial question on load using the same plain-text rules and length cap as manual input. |
 
-Example: `https://loc-phan.cloud.run/?char=reindeer&q=Show+me+Loc%27s+side+projects.`
+Example: `https://loc-phan.com/?char=reindeer&q=Show+me+Loc%27s+side+projects.` (also served at `https://loc-phan.cloud.run`)
 
 Clicking **New chat** strips `?q=` via `history.replaceState` (while preserving a valid `?char=` preference) so refreshing the page does not re-submit the previous prompt.
 
@@ -29,7 +29,7 @@ npm test
 npm run dev
 ```
 
-Copy `.env.example` to `.env` for local configuration (`GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GEMINI_MODEL`, `FIRESTORE_DATABASE_ID`, `ADMIN_EMAIL`). Never commit `.env*` files, secrets, or `firebase-applet-config.json`.
+Copy `.env.example` to `.env` for local configuration (`GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GEMINI_MODEL`, `FIRESTORE_DATABASE_ID`, `ADMIN_EMAIL`, and `SESSION_HMAC_SECRET` — optional locally, required on Cloud Run). Never commit `.env*` files, secrets, or `firebase-applet-config.json`.
 
 To regenerate `firebase-applet-config.json` locally on a fresh clone (for `/admin` Google Sign-In):
 
