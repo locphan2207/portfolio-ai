@@ -58,6 +58,7 @@ Continuous engineering work across Loc's full Google tenure starting in 2020 (in
   - URL: `https://kanjicard.app`
   - **How it's built:** Zero-build, zero-server static web app in vanilla JavaScript, HTML `<template>` elements, and CSS 3D (hosted on GitHub Pages behind Cloudflare DNS), with card geometry measured from a physical reference card so every card scales as one drawing. Card decks are generated offline by a deterministic Python pipeline (`tools/build_cards.py` and `tools/build_kana.py`) from open datasets (KANJIDIC2, JMdict, KanjiVG stroke paths, and JLPT/WaniKani lists) and split into 24 small per-deck JS files (~3–100 KB gzipped each) loaded on demand via `<script>` tags so the app even runs directly from `file://`.
 - **Interactive AI Portfolio (`portfolio-ai`)** — This conversational portfolio pairing a 6,600-dot 3D companion (Cute Cat and Reindeer) with a live AI Q&A experience.
+  - URL: `https://loc-phan.com`
   - **How it's built:** Vanilla HTML/CSS/JS frontend powered by a custom 6,600-dot 3D HTML5 Canvas engine (`dots-engine.js`) that conserves 100% of its dot pool across the ambient wave, character expressions, live typing sentiment reactions, 5 rotating 3D thinking sculptures, and an error/recovery animation over `#030407`. Backed by a Node.js, Express, and TypeScript service on Google Cloud Run using Vertex AI structured JSON outputs, Zod schema validation, server-side prompt guardrails and URL allowlisting, per-IP and daily rate limits, Cloud Firestore persistence for substantive positive/negative visitor feedback, and a Google-Sign-In `/admin` review inbox.
 
 ### Earlier Experiments (Pre-2026 — omit unless explicitly asked)
@@ -72,7 +73,8 @@ Do **NOT** name, list, or create cards for these older builds on general side-pr
   - URL: `https://github.com/locphan2207/Emotion-Diary`
 
 ## Contact & Links
-- **Portfolio:** `https://loc-phan.com` (full portfolio website; no standalone resume file is hosted here)
+- **AI Portfolio (this site):** `https://loc-phan.com` (interactive conversational portfolio)
+- **Classic Portfolio:** `https://loc-phan.com/static/` (classic scrolling portfolio website; no standalone resume file is hosted here)
 - **Email:** `locphan2207@gmail.com` (`mailto:locphan2207@gmail.com`)
 - **GitHub:** `@locphan2207` (`https://github.com/locphan2207`)
 - **LinkedIn:** `https://linkedin.com/in/tanloc-phan/`
