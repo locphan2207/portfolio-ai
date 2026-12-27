@@ -93,6 +93,8 @@ export function loadFirebaseWebConfig(rootDir: string): FirebaseWebConfig | null
   }
 }
 
+export const MIN_SESSION_HMAC_SECRET_LENGTH = 16;
+
 export function loadConfig(rootDir = process.cwd()): AppConfig {
   const firebaseWebConfig = loadFirebaseWebConfig(rootDir);
   const isCloudRun = Boolean(process.env.K_SERVICE);
@@ -114,8 +116,15 @@ export function loadConfig(rootDir = process.cwd()): AppConfig {
     1,
     Number.parseInt(process.env.DAILY_CHAT_LIMIT ?? '1000', 10) || 1000,
   );
+  const rawSessionHmacSecret = process.env.SESSION_HMAC_SECRET?.trim() || '';
+  if (isCloudRun && rawSessionHmacSecret.length < MIN_SESSION_HMAC_SECRET_LENGTH) {
+    throw new Error(
+      `SESSION_HMAC_SECRET must be set to at least ${MIN_SESSION_HMAC_SECRET_LENGTH} characters on Cloud Run.`,
+    );
+  }
+  // Local dev/test fallback only; Cloud Run fails fast above.
   const sessionHmacSecret =
-    process.env.SESSION_HMAC_SECRET?.trim() ||
+    rawSessionHmacSecret ||
     crypto.createHash('sha256').update(`${projectId ?? 'local'}:portfolio-ai-session-key`).digest('hex');
   const digestTimeZone = process.env.DIGEST_TIMEZONE?.trim() || 'America/Los_Angeles';
   const digestRecipient = (process.env.DIGEST_RECIPIENT?.trim() || adminEmail).toLowerCase();
