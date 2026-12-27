@@ -1194,10 +1194,16 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 4px 8px;
   flex-wrap: wrap;
   font-size: 0.72rem;
   color: var(--dim);
+}
+.footer-note__links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
 }
 .footer-note a { color: var(--muted); }
 .footer-note a:hover { color: var(--accent); text-decoration: underline; }
@@ -1378,6 +1384,7 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
 }
 
 @media (max-width: 680px) {
+  .footer-note__sep { display: none; }
   .topbar {
     padding: 10px 12px 6px;
     gap: 6px;
