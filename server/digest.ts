@@ -152,9 +152,14 @@ export function buildDailyMetricsReport(
   };
 }
 
+export const DEFAULT_PUBLIC_BASE_URL = 'https://loc-phan.com';
+
 export function renderDailyDigestEmail(
   report: DailyMetricsReport,
+  publicBaseUrl = DEFAULT_PUBLIC_BASE_URL,
 ): Pick<DigestEmailPayload, 'subject' | 'text' | 'html'> {
+  const normalizedBaseUrl = (publicBaseUrl.trim() || DEFAULT_PUBLIC_BASE_URL).replace(/\/+$/, '');
+  const adminUrl = `${normalizedBaseUrl}/admin`;
   const sessionWord = report.totalSessions === 1 ? 'session' : 'sessions';
   const noteSuffix =
     report.notesCount > 0
@@ -186,7 +191,7 @@ export function renderDailyDigestEmail(
       return `- [${s.primaryTopic} · ${s.primarySentiment} · ${s.primaryVisitorEmotion} · ${s.turnCount}t] ${s.summary}${contact}`;
     }),
     '',
-    'Open /admin inbox: https://loc-phan.cloud.run/admin',
+    `Open /admin inbox: ${adminUrl}`,
   ];
 
   const metricPill = (label: string, value: number) =>
@@ -259,7 +264,7 @@ export function renderDailyDigestEmail(
     <ul style="margin:0 0 20px 0;padding:0;">${sessionRowsHtml}</ul>
 
     <p style="margin:0;font-size:13px;">
-      <a href="https://loc-phan.cloud.run/admin" style="color:#64b5ff;text-decoration:none;">Open Admin Inbox &rarr;</a>
+      <a href="${escapeHtml(adminUrl)}" style="color:#64b5ff;text-decoration:none;">Open Admin Inbox &rarr;</a>
     </p>
   </div>
 </body>

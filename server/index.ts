@@ -64,6 +64,70 @@ function hasValidCronSecret(req: Request, expectedSecret: string | null): boolea
   return crypto.timingSafeEqual(a, b);
 }
 
+const CANONICAL_HOST = 'loc-phan.com';
+const WWW_HOST = `www.${CANONICAL_HOST}`;
+
+const ROOT_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const STATIC_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const ADMIN_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://apis.google.com https://*.firebaseapp.com",
+  "frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function getContentSecurityPolicy(rawPath: string): string {
+  const reqPath = rawPath.toLowerCase();
+  if (reqPath === '/admin' || reqPath === '/admin/' || reqPath === '/admin.html') {
+    return ADMIN_CSP;
+  }
+  if (reqPath === '/static' || reqPath.startsWith('/static/')) {
+    return STATIC_CSP;
+  }
+  return ROOT_CSP;
+}
+
+function getRequestHostname(req: Request): string {
+  const xfh = req.headers['x-forwarded-host'];
+  const rawXfh = Array.isArray(xfh) ? xfh[0] : xfh;
+  const rawHeader = rawXfh?.trim() ? rawXfh : req.headers.host || '';
+  const firstHost = rawHeader.split(',')[0]?.trim().toLowerCase() ?? '';
+  return firstHost.replace(/:\d+$/, '');
+}
+
 export function createApp(options: CreateAppOptions = {}): Express {
   const config = options.config ?? loadConfig();
   const app = express();
@@ -71,11 +135,25 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.disable('x-powered-by');
   app.set('trust proxy', true);
 
-  app.use((_req: Request, res: Response, next: NextFunction) => {
+  app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Content-Security-Policy', getContentSecurityPolicy(req.path));
+    next();
+  });
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      req.path !== '/api/health' &&
+      getRequestHostname(req) === WWW_HOST
+    ) {
+      const targetPath = req.originalUrl.startsWith('/') ? req.originalUrl : `/${req.originalUrl}`;
+      res.redirect(301, `https://${CANONICAL_HOST}${targetPath}`);
+      return;
+    }
     next();
   });
 
@@ -366,9 +444,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
     res.sendFile(path.join(publicDir, 'admin.html'));
   });
 
+  app.get('/static', (req: Request, res: Response, next: NextFunction) => {
+    if (req.path !== '/static') {
+      next();
+      return;
+    }
+    const queryIndex = req.originalUrl.indexOf('?');
+    const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+    res.redirect(301, `/static/${search}`);
+  });
+
   app.use(
     express.static(publicDir, {
       extensions: ['html'],
+      redirect: false,
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.html')) {
           res.setHeader('Cache-Control', 'no-cache');

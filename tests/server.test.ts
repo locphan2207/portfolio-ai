@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { createApp } from '../server/index.js';
-import { sanitizeCardUrl, type AppConfig } from '../server/config.js';
+import { loadConfig, sanitizeCardUrl, type AppConfig } from '../server/config.js';
 import { ChatRateLimiter } from '../server/rate-limit.js';
 import {
   buildSafetyDeescalationOutput,
@@ -743,8 +747,19 @@ test('analytics helpers compute primary visitorEmotion, topic, daily report coun
   assert.match(email.subject, /2 sessions/);
   assert.match(email.subject, /1 note/);
   assert.match(email.text, /jane@acme\.com/);
+  assert.match(email.text, /https:\/\/loc-phan\.com\/admin/);
+  assert.ok(!email.text.includes('loc-phan.cloud.run'));
+  assert.ok(email.html.includes('href="https://loc-phan.com/admin"'));
+  assert.ok(!email.html.includes('loc-phan.cloud.run'));
   assert.ok(!email.html.includes('<script>'));
   assert.ok(email.html.includes('&lt;script&gt;'));
+
+  const customEmail = renderDailyDigestEmail(report, 'https://staging.example.com///');
+  assert.match(customEmail.text, /https:\/\/staging\.example\.com\/admin/);
+  assert.ok(customEmail.html.includes('href="https://staging.example.com/admin"'));
+  const escapedEmail = renderDailyDigestEmail(report, 'https://x.example/"onclick="bad');
+  assert.ok(!escapedEmail.html.includes('"onclick="bad'));
+  assert.ok(escapedEmail.html.includes('&quot;onclick=&quot;bad/admin'));
 });
 
 test('POST /api/chat records neutral session summaries without flagging inbox, and /api/cron/daily-digest skips 0-session days, emails once, and enforces CRON_SECRET', async () => {
@@ -928,5 +943,251 @@ test('POST /api/chat records neutral session summaries without flagging inbox, a
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('loadConfig fails fast on Cloud Run when SESSION_HMAC_SECRET is missing or too short', () => {
+  const prevKService = process.env.K_SERVICE;
+  const prevSecret = process.env.SESSION_HMAC_SECRET;
+
+  const restore = () => {
+    if (prevKService === undefined) delete process.env.K_SERVICE;
+    else process.env.K_SERVICE = prevKService;
+    if (prevSecret === undefined) delete process.env.SESSION_HMAC_SECRET;
+    else process.env.SESSION_HMAC_SECRET = prevSecret;
+  };
+
+  try {
+    delete process.env.K_SERVICE;
+    delete process.env.SESSION_HMAC_SECRET;
+    const localConfig = loadConfig();
+    assert.equal(localConfig.isCloudRun, false);
+    assert.ok(localConfig.sessionHmacSecret.length >= 16);
+
+    process.env.K_SERVICE = 'portfolio-ai';
+    delete process.env.SESSION_HMAC_SECRET;
+    assert.throws(() => loadConfig(), /SESSION_HMAC_SECRET/);
+
+    process.env.SESSION_HMAC_SECRET = 'too-short';
+    assert.throws(() => loadConfig(), /SESSION_HMAC_SECRET/);
+
+    process.env.SESSION_HMAC_SECRET = '   short   ';
+    assert.throws(() => loadConfig(), /SESSION_HMAC_SECRET/);
+
+    process.env.SESSION_HMAC_SECRET = 'a-strong-16-char-plus-secret';
+    const cloudConfig = loadConfig();
+    assert.equal(cloudConfig.isCloudRun, true);
+    assert.equal(cloudConfig.sessionHmacSecret, 'a-strong-16-char-plus-secret');
+  } finally {
+    restore();
+  }
+});
+
+function rawHttpRequest(
+  port: number,
+  method: string,
+  reqPath: string,
+  headers: Record<string, string> = {},
+): Promise<{ statusCode: number; headers: http.IncomingHttpHeaders }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: reqPath, headers }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ statusCode: res.statusCode ?? 0, headers: res.headers }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('CSP headers, /static -> /static/ 301 redirect, and www.loc-phan.com -> loc-phan.com 301 redirect work', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'portfolio-ai-static-'));
+  let server: http.Server | null = null;
+  try {
+    const tmpPublic = path.join(tmpRoot, 'public');
+    const tmpStatic = path.join(tmpPublic, 'static');
+    fs.mkdirSync(tmpStatic, { recursive: true });
+    fs.writeFileSync(path.join(tmpPublic, 'index.html'), '<!doctype html><title>AI</title>');
+    fs.writeFileSync(path.join(tmpPublic, 'admin.html'), '<!doctype html><title>Admin</title>');
+    fs.writeFileSync(path.join(tmpStatic, 'index.html'), '<!doctype html><title>Static</title>');
+
+    const store = new MockSessionStore();
+    const modelClient: ModelClient = {
+      configured: true,
+      async generateTurn() {
+        return {
+          reply: 'Hello from loc-phan.com.',
+          sentiment: 'neutral',
+          emotion: 'neutral',
+          summary: 'Greeting.',
+          visual: null,
+          cards: [],
+          followUps: [],
+        };
+      },
+    };
+
+    const app = createApp({
+      config: makeTestConfig({ rootDir: tmpRoot }),
+      modelClient,
+      store,
+      systemInstruction: 'Test system prompt.',
+      rateLimiter: new ChatRateLimiter({ perMinuteLimit: 20, perHourLimit: 40, dailyLimit: 100 }),
+    });
+
+    server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve, reject) => {
+      server!.once('listening', () => resolve());
+      server!.once('error', reject);
+    });
+    const { port } = server.address() as AddressInfo;
+    // 1. Root CSP is tight (no unsafe-eval, no unsafe-inline, no bare *)
+    const rootRes = await rawHttpRequest(port, 'GET', '/');
+    assert.equal(rootRes.statusCode, 200);
+    const rootCsp = String(rootRes.headers['content-security-policy'] ?? '');
+    assert.match(rootCsp, /default-src 'self'/);
+    assert.match(rootCsp, /script-src 'self'(?!\s+'unsafe-inline')/);
+    assert.match(rootCsp, /style-src 'self'(?!\s+'unsafe-inline')/);
+    assert.match(rootCsp, /img-src 'self' data:/);
+    assert.match(rootCsp, /frame-ancestors 'none'/);
+    assert.match(rootCsp, /object-src 'none'/);
+    assert.match(rootCsp, /base-uri 'self'/);
+    assert.match(rootCsp, /form-action 'self'/);
+    assert.ok(!rootCsp.includes('unsafe-eval'));
+    assert.ok(!/(^|\s)\*(\s|;|$)/.test(rootCsp));
+
+    // 2. /admin CSP allows explicit Firebase Auth origins without unsafe-eval or bare *
+    const adminRes = await rawHttpRequest(port, 'GET', '/admin');
+    assert.equal(adminRes.statusCode, 200);
+    const adminCsp = String(adminRes.headers['content-security-policy'] ?? '');
+    for (const origin of [
+      'https://www.gstatic.com',
+      'https://apis.google.com',
+      'https://*.firebaseapp.com',
+      'https://accounts.google.com',
+      'https://identitytoolkit.googleapis.com',
+      'https://securetoken.googleapis.com',
+      'https://www.googleapis.com',
+    ]) {
+      assert.ok(adminCsp.includes(origin), `Expected admin CSP to include ${origin}`);
+    }
+    assert.match(adminCsp, /frame-ancestors 'none'/);
+    assert.ok(!adminCsp.includes('unsafe-eval'));
+    assert.ok(!/(^|\s)\*(\s|;|$)/.test(adminCsp));
+
+    // 3. /static -> /static/ 301 redirect preserves query string and security headers
+    const staticRedirect = await rawHttpRequest(port, 'GET', '/static?ref=nav&foo=bar');
+    assert.equal(staticRedirect.statusCode, 301);
+    assert.equal(staticRedirect.headers.location, '/static/?ref=nav&foo=bar');
+    assert.equal(staticRedirect.headers['x-content-type-options'], 'nosniff');
+
+    const staticHeadRedirect = await rawHttpRequest(port, 'HEAD', '/static');
+    assert.equal(staticHeadRedirect.statusCode, 301);
+    assert.equal(staticHeadRedirect.headers.location, '/static/');
+
+    // 4. /static/ serves static index.html with no-cache and static CSP
+    const staticPage = await rawHttpRequest(port, 'GET', '/static/');
+    assert.equal(staticPage.statusCode, 200);
+    assert.equal(staticPage.headers['cache-control'], 'no-cache');
+    const staticCsp = String(staticPage.headers['content-security-policy'] ?? '');
+    assert.match(staticCsp, /script-src 'self' 'unsafe-inline'/);
+    assert.match(staticCsp, /style-src 'self' 'unsafe-inline'/);
+    assert.match(staticCsp, /img-src 'self' data:/);
+    assert.match(staticCsp, /font-src 'self'/);
+    assert.match(staticCsp, /frame-ancestors 'none'/);
+    assert.ok(!staticCsp.includes('unsafe-eval'));
+    assert.ok(!/(^|\s)\*(\s|;|$)/.test(staticCsp));
+
+    // 5. www.loc-phan.com redirects GET/HEAD with 301 preserving path and query
+    const wwwXfh = await rawHttpRequest(port, 'GET', '/static/?from=www', {
+      'X-Forwarded-Host': 'WWW.LOC-PHAN.COM:443, edge.internal',
+    });
+    assert.equal(wwwXfh.statusCode, 301);
+    assert.equal(wwwXfh.headers.location, 'https://loc-phan.com/static/?from=www');
+
+    const wwwHost = await rawHttpRequest(port, 'GET', '/?char=reindeer', {
+      Host: 'www.loc-phan.com:443',
+    });
+    assert.equal(wwwHost.statusCode, 301);
+    assert.equal(wwwHost.headers.location, 'https://loc-phan.com/?char=reindeer');
+
+    const wwwHead = await rawHttpRequest(port, 'HEAD', '/admin', {
+      Host: 'www.loc-phan.com',
+    });
+    assert.equal(wwwHead.statusCode, 301);
+    assert.equal(wwwHead.headers.location, 'https://loc-phan.com/admin');
+
+    // 6. Health check on www.loc-phan.com still returns 200
+    const wwwHealth = await rawHttpRequest(port, 'GET', '/api/health', {
+      Host: 'www.loc-phan.com',
+    });
+    assert.equal(wwwHealth.statusCode, 200);
+
+    // 7. POST on www.loc-phan.com with loc-phan.com Origin is rejected (403, not redirected)
+    const wwwPostStatus = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: '/api/chat',
+          headers: {
+            Host: 'www.loc-phan.com',
+            Origin: 'https://loc-phan.com',
+            'Content-Type': 'application/json',
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.write(
+        JSON.stringify({
+          sessionId: '66666666-7777-4888-8999-aaaaaaaaaaaa',
+          character: 'cat',
+          messages: [{ role: 'user', content: 'Hi' }],
+        }),
+      );
+      req.end();
+    });
+    assert.equal(wwwPostStatus, 403);
+
+    // 8. Same-origin POST on canonical loc-phan.com succeeds
+    const canonicalPostStatus = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: '/api/chat',
+          headers: {
+            'X-Forwarded-Host': 'loc-phan.com',
+            Origin: 'https://loc-phan.com',
+            'Content-Type': 'application/json',
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.write(
+        JSON.stringify({
+          sessionId: '66666666-7777-4888-8999-aaaaaaaaaaab',
+          character: 'cat',
+          messages: [{ role: 'user', content: 'Hi' }],
+        }),
+      );
+      req.end();
+    });
+    assert.equal(canonicalPostStatus, 200);
+  } finally {
+    if (server) {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+    }
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
