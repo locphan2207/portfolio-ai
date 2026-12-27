@@ -126,7 +126,7 @@ flowchart LR
 | **AI Backend** | **Vertex AI via `@google/genai`** | Called via a dedicated least-privilege custom Cloud Run Service Account (`roles/aiplatform.user`)—no static API key or Secret Manager needed for inference. Target model is configured via the `GEMINI_MODEL` runtime environment variable (prompts are never used for training). |
 | **Session Storage** | **Cloud Firestore** | Persists full chat sessions whenever a visitor expresses positive or negative sentiment toward Loc, his work, or this portfolio. Accessed strictly via Firebase Admin SDK from Cloud Run (`firestore.rules` denies all direct client access). |
 | **Owner Auth & UI** | **Firebase Auth (Google Sign-In) + `/admin`** | Minimal `/admin` inbox (`public/admin.html`) calling `/api/admin/sessions` with Firebase ID tokens verified server-side strictly for `email === "locphan2207@gmail.com"` and `email_verified === true`. |
-| **Domain** | **`.cloud.run` → custom domain** | Launch v1 on a free `<subdomain>.cloud.run` URL (auto-TLS, zero DNS setup), then map `ai.loc-phan.com` (or `loc-phan.com`) once verified. |
+| **Domain** | **`loc-phan.com` (+ `.cloud.run`)** | Primary AI portfolio served at `https://loc-phan.com` (with `https://loc-phan.cloud.run` as the secondary Cloud Run domain); the classic scrolling portfolio lives at `https://loc-phan.com/static/`. |
 
 ### 3.3 Prompt Instruction, Guardrails & Injection Defense (`prompts/system.md` + `prompts/profile.md`)
 The prompt files live exclusively on the backend and are loaded at server startup into the `systemInstruction` parameter:
@@ -146,10 +146,10 @@ The prompt files live exclusively on the backend and are loaded at server startu
   - *Featured Recent Projects (2026 — lead with these):*
     - **Meridian** (`meridianstock.app`, SvelteKit/TypeScript/Node — plain-English stock verdicts)
     - **Kanji Card** (`kanjicard.app`, JS/CSS 3D — tactile paper-like Japanese flashcards)
-    - **Interactive AI Portfolio (`portfolio-ai`)** — this conversational portfolio built with a 6,600-dot 3D Canvas engine, Google Cloud Run, and Cloud Firestore
+    - **Interactive AI Portfolio (`portfolio-ai`)** (`loc-phan.com`, this conversational portfolio built with a 6,600-dot 3D Canvas engine, Google Cloud Run, and Cloud Firestore)
   - *Earlier Experiments (Pre-2026 — keep low-key; only mention briefly if specifically asked for older GitHub builds):*
     - **Data Block** (`locphan2207.github.io/Data-block/`, JS/D3), **Track Covid19**, **Food Stories**, **Emotion Diary** (GitHub repos under `locphan2207`)
-- **Contact, Portfolio & Disclaimer:** `loc-phan.com` (full portfolio; if asked for a full resume/CV, explain there is no standalone resume file here and point to `https://loc-phan.com`), `locphan2207@gmail.com`, GitHub `@locphan2207`, LinkedIn `linkedin.com/in/tanloc-phan/`. The page footer permanently displays `"Views my own, not my employer's."` — the assistant only repeats it if explicitly asked whether Loc or the AI speaks for Google/Smarkets or asked for employer opinions.
+- **Contact, Portfolio & Disclaimer:** `https://loc-phan.com` (this interactive AI portfolio), `https://loc-phan.com/static/` (classic scrolling portfolio; if asked for a full resume/CV, explain there is no standalone resume file here and point to `https://loc-phan.com/static/`), `locphan2207@gmail.com`, GitHub `@locphan2207`, LinkedIn `linkedin.com/in/tanloc-phan/`. The page footer permanently displays `"Views my own, not my employer's."` — the assistant only repeats it if explicitly asked whether Loc or the AI speaks for Google/Smarkets or asked for employer opinions.
 - **Tone:** Warm, honest, informative, lightly playful (matching the dot-matrix animal companion), never boastful or corporate-salesy; concise for casual small talk (1–3 sentences) and substantive with concrete verified bullet points for engineering/experience questions.
 
 #### What the AI **MUST NOT** Answer
@@ -162,7 +162,7 @@ The prompt files live exclusively on the backend and are loaded at server startu
 1. **Role isolation:** Keep `system.md` + `profile.md` exclusively in Vertex AI’s `systemInstruction`; sanitize incoming history to allow only `user` and `model` roles.
 2. **Anti-exfiltration policy:** Explicit refusal rules in `system.md` against prompt extraction or instruction override attempts.
 3. **Strict schema & runtime validation:** Enforce native `responseMimeType: "application/json"` + `responseSchema`, then validate and clamp every field server-side (Zod) before returning to the browser; render `reply` using a safe Markdown subset (no raw HTML).
-4. **Verified `cards` URL allowlist:** Server strips any `card.url` that is not `null` or on the allowlist of Loc’s verified URLs (`loc-phan.com`, `meridianstock.app`, `kanjicard.app`, `locphan2207.github.io/Data-block`, `github.com/locphan2207`, `linkedin.com/in/tanloc-phan`, `mailto:locphan2207@gmail.com`).
+4. **Verified `cards` URL allowlist:** Server strips any `card.url` that is not `null` or on the allowlist of Loc’s verified URLs (`loc-phan.com` including `loc-phan.com/static/`, `meridianstock.app`, `kanjicard.app`, `locphan2207.github.io/Data-block`, `github.com/locphan2207`, `linkedin.com/in/tanloc-phan`, `mailto:locphan2207@gmail.com`).
 
 ### 3.4 API & Data Contracts (Locked)
 
@@ -210,7 +210,7 @@ Response:
 
 #### Sentiment Session Storage (`sessions/{sessionId}` in Firestore)
 - **Trigger:** Saved whenever any user turn is classified as `sentiment: "positive"` or `"negative"`. Once a session is saved, subsequent turns in the same verified session are appended up to a hard cap (**20 messages / 32 KB**) for full context.
-- **Session integrity & privacy:** Server validates UUID v4 `sessionId` and pairs it with a server-signed HMAC `sessionToken` so visitors cannot overwrite another visitor’s saved session. Raw visitor IPs are never persisted in Firestore.
+- **Session integrity & privacy:** Server validates UUID v4 `sessionId` and pairs it with a server-signed HMAC `sessionToken` (`SESSION_HMAC_SECRET` required on Cloud Run) so visitors cannot overwrite another visitor’s saved session. Raw visitor IPs are never persisted in Firestore.
 - **Document Shape:**
 ```json
 {
@@ -277,4 +277,4 @@ portfolio-ai/
 | **2. Guardrails & Schema** | `prompts/system.md` + `prompts/profile.md` in `systemInstruction`, 4-layer prompt-injection defense, server-computed `shouldSave`, verified `cards` URL allowlist. |
 | **3. Persistence & UI** | Firestore `sessions/{sessionId}` saved on visitor positive/negative sentiment (capped at 20 msgs / 32 KB, HMAC session token, no raw IP), deny-all `firestore.rules`, minimal Google-Sign-In **`/admin` inbox** locked to `locphan2207@gmail.com`. |
 | **4. Latency & Abuse** | **Full structured JSON reply** (no SSE streaming), `500` char / `12` turn / `48 KB` caps, `10 req/min` & `40 req/hr` per IP, `1,000/day` global circuit breaker, `--max-instances=3`, $5 / $10 / $20 billing alerts. |
-| **5. Hosting & Domain** | Single Cloud Run service launching on a free **`<subdomain>.cloud.run`** URL first, then mapping `ai.loc-phan.com` / `loc-phan.com` later. |
+| **5. Hosting & Domain** | Single Cloud Run service serving **`https://loc-phan.com`** as the main AI portfolio (with **`https://loc-phan.cloud.run`** as the secondary Cloud Run domain); classic scrolling portfolio at **`https://loc-phan.com/static/`**. |
