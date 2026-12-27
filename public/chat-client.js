@@ -46,9 +46,23 @@
         prompt: 'How is Kanji Card built?'
       };
     }
+    let isAiPortfolioUrl = false;
+    if (url) {
+      try {
+        const parsed = new URL(url);
+        const host = parsed.hostname.toLowerCase();
+        const isRootPortfolioHost =
+          parsed.protocol === 'https:' &&
+          (host === 'loc-phan.cloud.run' || host === 'loc-phan.com' || host === 'www.loc-phan.com');
+        const isStaticPath = /^\/static(?:\/|$)/i.test(parsed.pathname);
+        isAiPortfolioUrl = isRootPortfolioHost && !isStaticPath;
+      } catch {
+        isAiPortfolioUrl = false;
+      }
+    }
     if (
       /portfolio-ai|interactive ai portfolio|\bai portfolio\b/i.test(title) ||
-      url.startsWith('https://loc-phan.cloud.run')
+      isAiPortfolioUrl
     ) {
       return {
         id: 'portfolio-ai',
@@ -238,6 +252,7 @@
 
   const VERIFIED_PROFILE_LINKS = [
     { label: 'Portfolio', value: 'https://loc-phan.com' },
+    { label: 'Classic portfolio', value: 'https://loc-phan.com/static/' },
     { label: 'Email', value: OWNER_EMAIL },
     { label: 'GitHub', value: 'https://github.com/locphan2207' },
     { label: 'LinkedIn', value: 'https://linkedin.com/in/tanloc-phan/' }

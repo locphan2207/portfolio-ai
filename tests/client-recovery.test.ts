@@ -794,7 +794,31 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
     'How is portfolio-ai built?',
   );
   assert.equal(
-    helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://loc-phan.com/' }),
+    helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://loc-phan.cloud.run/' })?.prompt,
+    'How is portfolio-ai built?',
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://loc-phan.com/' })?.prompt,
+    'How is portfolio-ai built?',
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://www.loc-phan.com/' })?.prompt,
+    'How is portfolio-ai built?',
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/static/' }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/static' }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://www.loc-phan.com/static/' }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://loc-phan.com.evil.example/' }),
     null,
   );
 
@@ -852,9 +876,9 @@ test('featured project cards render Ask how it is built without nesting button i
               },
               {
                 kicker: 'LINK',
-                title: 'Full Portfolio',
-                desc: 'Visit loc-phan.com.',
-                url: 'https://loc-phan.com/',
+                title: 'Classic Portfolio',
+                desc: 'Visit loc-phan.com/static/.',
+                url: 'https://loc-phan.com/static/',
               },
             ],
             visual: null,
@@ -902,7 +926,7 @@ test('featured project cards render Ask how it is built without nesting button i
     (el) => el.tagName === 'A' && el.classList.contains('icard'),
   );
   assert.equal(nonProjectLinkCards.length, 1);
-  assert.equal(nonProjectLinkCards[0]?.href, 'https://loc-phan.com/');
+  assert.equal(nonProjectLinkCards[0]?.href, 'https://loc-phan.com/static/');
 
   // Meridian card has both Ask how it's built button and external Visit site link
   const meridianCard = projectCards[0];
@@ -1151,7 +1175,8 @@ test('buildRecruiterBrief formats grounded Q&A highlights with verified links an
   assert.match(brief, /1\. \*\*Q:\*\* What does Loc build at Google\?/);
   assert.match(brief, /Software Engineer \(L4\)/);
   assert.equal(brief.includes('Unanswered trailing prompt'), false);
-  assert.match(brief, /https:\/\/loc-phan\.com/);
+  assert.match(brief, /https:\/\/loc-phan\.com\b/);
+  assert.match(brief, /https:\/\/loc-phan\.com\/static\//);
   assert.match(brief, /locphan2207@gmail\.com/);
   assert.match(brief, /https:\/\/github\.com\/locphan2207/);
   assert.match(brief, /https:\/\/linkedin\.com\/in\/tanloc-phan\//);
