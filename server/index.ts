@@ -500,6 +500,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
     res.redirect(301, `/static/${search}`);
   });
 
+  app.get(['/portfolio', '/portfolio/'], (req: Request, res: Response, next: NextFunction) => {
+    if (req.path !== '/portfolio' && req.path !== '/portfolio/') {
+      next();
+      return;
+    }
+    const queryIndex = req.originalUrl.indexOf('?');
+    const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+    res.redirect(301, `/static/${search}`);
+  });
+
   app.use(
     express.static(publicDir, {
       extensions: ['html'],

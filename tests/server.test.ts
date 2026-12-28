@@ -1088,6 +1088,36 @@ test('CSP headers, /static -> /static/ 301 redirect, and www.loc-phan.com -> loc
     assert.equal(staticHeadRedirect.statusCode, 301);
     assert.equal(staticHeadRedirect.headers.location, '/static/');
 
+    // 3b. /portfolio and /portfolio/ -> /static/ 301 redirects preserve query strings and security headers
+    const portfolioRedirect = await rawHttpRequest(port, 'GET', '/portfolio');
+    assert.equal(portfolioRedirect.statusCode, 301);
+    assert.equal(portfolioRedirect.headers.location, '/static/');
+    assert.equal(portfolioRedirect.headers['x-content-type-options'], 'nosniff');
+
+    const portfolioSlashRedirect = await rawHttpRequest(port, 'GET', '/portfolio/');
+    assert.equal(portfolioSlashRedirect.statusCode, 301);
+    assert.equal(portfolioSlashRedirect.headers.location, '/static/');
+    assert.equal(portfolioSlashRedirect.headers['x-content-type-options'], 'nosniff');
+
+    const portfolioHeadRedirect = await rawHttpRequest(port, 'HEAD', '/portfolio');
+    assert.equal(portfolioHeadRedirect.statusCode, 301);
+    assert.equal(portfolioHeadRedirect.headers.location, '/static/');
+
+    const portfolioSlashHeadRedirect = await rawHttpRequest(port, 'HEAD', '/portfolio/');
+    assert.equal(portfolioSlashHeadRedirect.statusCode, 301);
+    assert.equal(portfolioSlashHeadRedirect.headers.location, '/static/');
+
+    const portfolioQueryRedirect = await rawHttpRequest(port, 'GET', '/portfolio?ref=gh');
+    assert.equal(portfolioQueryRedirect.statusCode, 301);
+    assert.equal(portfolioQueryRedirect.headers.location, '/static/?ref=gh');
+
+    const portfolioSlashQueryRedirect = await rawHttpRequest(port, 'GET', '/portfolio/?ref=gh');
+    assert.equal(portfolioSlashQueryRedirect.statusCode, 301);
+    assert.equal(portfolioSlashQueryRedirect.headers.location, '/static/?ref=gh');
+
+    const portfolioSubpath = await rawHttpRequest(port, 'GET', '/portfolio/unknown');
+    assert.equal(portfolioSubpath.statusCode, 404);
+
     // 4. /static/ serves static index.html with no-cache and static CSP
     const staticPage = await rawHttpRequest(port, 'GET', '/static/');
     assert.equal(staticPage.statusCode, 200);
