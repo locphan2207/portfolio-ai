@@ -1463,22 +1463,35 @@
     meta: '2018–present',
     tablistLabel: 'Career timeline milestones',
     svgAriaLabel:
-      'Interactive horizontal career timeline of Loc Phan from Smarkets (2018 to 2020) through Google Engineering Foundations (2020 to present), Customer Support Case Management (2022 to Early 2025), and Enterprise Sales and Support Platform (2025 to present).',
-    viewBox: '0 0 660 176',
+      'Interactive career timeline of Loc Phan across two companies: Smarkets (2018 to 2020) and continuous tenure at Google (2020 to present, Software Engineer L4), containing Google Core Engineering Foundations (2020 to present) and major Google projects Customer Support Case Management (2022 to Early 2025) and Enterprise AI (2025 to present).',
+    viewBox: '0 0 660 228',
+    groups: [
+      {
+        id: 'google',
+        x: 196,
+        y: 8,
+        w: 452,
+        h: 178,
+        rx: 13,
+        label: 'GOOGLE · 2020–PRESENT · SWE (L4)',
+        sectionLabel: { text: 'MAJOR PROJECTS INSIDE GOOGLE', x: 422, y: 98 },
+        layers: ['all', 'foundations', 'case-mgmt', 'enterprise']
+      }
+    ],
     layers: [
       {
         id: 'all',
         label: 'All',
         nodes: ['smarkets', 'foundations', 'case-mgmt', 'enterprise'],
-        edges: ['seg-1', 'seg-2', 'seg-3'],
+        edges: ['smarkets-google', 'projects-flow', 'seg-1', 'seg-2', 'seg-3', 'seg-now'],
         title: 'Career progression (2018–present).',
-        desc: 'Click any milestone to inspect verified engineering highlights from Smarkets through Loc’s continuous L4 tenure at Google.'
+        desc: 'Two companies — Smarkets (2018–2020) and continuous L4 tenure at Google (2020–present), including major Google projects in Case Management and Enterprise AI.'
       },
       {
         id: 'smarkets',
         label: '2018 Smarkets',
         nodes: ['smarkets'],
-        edges: ['seg-1'],
+        edges: ['smarkets-google', 'seg-1'],
         title: 'Smarkets (May 2018–Feb 2020).',
         desc: 'Software Engineer building a cross-platform React Native app from early stages to App Store launch (0 to 9,000 users), Redux Saga live-odds WebSocket flows, Flask/React geofencing, and Django/Redis social APIs.',
         followUp: {
@@ -1488,11 +1501,11 @@
       },
       {
         id: 'foundations',
-        label: '2020 Foundations',
+        label: 'Google · Core',
         nodes: ['foundations'],
-        edges: ['seg-1', 'seg-2'],
-        title: 'Google Foundations (2020–present).',
-        desc: 'Continuous L4 tenure spanning Angular and AngularDart web apps, ground-up large-scale datastore design, zero-downtime live schema migrations, versioned Protocol Buffer RPC APIs, Python ML pipelines, and 3 a.m. on-call reliability.',
+        edges: ['smarkets-google', 'seg-2', 'seg-3', 'seg-now'],
+        title: 'Google · Core Foundations (2020–present).',
+        desc: 'Continuous L4 tenure at Google spanning Angular and AngularDart web apps, ground-up large-scale datastore design, zero-downtime live schema migrations, versioned Protocol Buffer RPC APIs, Python ML pipelines, and 3 a.m. on-call reliability.',
         followUp: {
           label: 'Ask about Google systems',
           prompt: 'What does Loc build at Google?'
@@ -1500,12 +1513,12 @@
       },
       {
         id: 'case-mgmt',
-        label: '2022 Case Mgmt',
+        label: 'Google · Case Mgmt',
         nodes: ['case-mgmt'],
-        edges: ['seg-2', 'seg-3'],
+        edges: ['projects-flow', 'seg-2'],
         mig: true,
-        title: 'Customer Support Case Management (2022–Early 2025).',
-        desc: 'Owned a multi-year database and typed RPC access migration across 10+ teams (~100 engineers), automated on-call config generation, migrated 4 production ML models via dark launches and A/B tests, and led Dart null-safety to 100%.',
+        title: 'Google · Customer Support Case Management (2022–Early 2025).',
+        desc: 'Major project inside Google: owned a multi-year database and typed RPC access migration across 10+ teams (~100 engineers), automated on-call config generation, migrated 4 production ML models via dark launches and A/B tests, and led Dart null-safety to 100%.',
         followUp: {
           label: 'Ask about the DB migration',
           prompt: 'How did Loc lead the database and RPC migration at Google?'
@@ -1513,11 +1526,11 @@
       },
       {
         id: 'enterprise',
-        label: '2025 Enterprise AI',
+        label: 'Google · Enterprise AI',
         nodes: ['enterprise'],
-        edges: ['seg-3'],
-        title: 'Enterprise Sales & Support Platform (2025–present).',
-        desc: 'Building an externally customer-facing agentic system reaching millions of customers, authoring partner-tool SKILLs, and shipping end-to-end Two-Tower ML + LLM recommendation serving, A/B experimentation, and Admin bulk import APIs.',
+        edges: ['projects-flow', 'seg-3', 'seg-now'],
+        title: 'Google · Enterprise Sales & Support Platform (2025–present).',
+        desc: 'Major project inside Google: building an externally customer-facing agentic system reaching millions of customers, authoring partner-tool SKILLs, and shipping end-to-end Two-Tower ML + LLM recommendation serving, A/B experimentation, and Admin bulk import APIs.',
         followUp: {
           label: 'Ask about ML & agentic work',
           prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?"
@@ -1525,15 +1538,69 @@
       }
     ],
     edges: [
-      { id: 'seg-1', d: 'M85 142 H249' },
-      { id: 'seg-2', d: 'M249 142 H415' },
-      { id: 'seg-3', d: 'M415 142 H577' }
+      { id: 'smarkets-google', d: 'M156 97 H196', label: '2020', lx: 176, ly: 88, anchor: 'middle' },
+      { id: 'projects-flow', d: 'M410 141 H434' },
+      { id: 'seg-1', d: 'M84 206 H212' },
+      { id: 'seg-2', d: 'M212 206 H309' },
+      { id: 'seg-3', d: 'M309 206 H535' },
+      { id: 'seg-now', d: 'M535 206 H636', dash: true }
     ],
     nodes: [
-      { id: 'smarkets', x: 14, y: 18, w: 142, h: 86, tag: '2018–2020', label: 'Smarkets', sub: 'React Native · APIs', dotY: 142, layerId: 'smarkets' },
-      { id: 'foundations', x: 176, y: 18, w: 146, h: 86, tag: '2020–present', label: 'Google Core', sub: 'Angular · SQL · RPC', dotY: 142, layerId: 'foundations' },
-      { id: 'case-mgmt', x: 342, y: 18, w: 146, h: 86, tag: '2022–Early 2025', label: 'Case Mgmt', sub: 'DB Migration · ML', dotY: 142, layerId: 'case-mgmt' },
-      { id: 'enterprise', x: 508, y: 18, w: 138, h: 86, tag: '2025–present', label: 'Enterprise AI', sub: 'Agentic · Two-Tower', dotY: 142, layerId: 'enterprise' }
+      {
+        id: 'smarkets',
+        x: 12,
+        y: 57,
+        w: 144,
+        h: 80,
+        tag: '2018–2020',
+        label: 'Smarkets',
+        sub: 'React Native · APIs',
+        dotY: 206,
+        dotLabel: '2018',
+        layerId: 'smarkets'
+      },
+      {
+        id: 'foundations',
+        x: 208,
+        y: 36,
+        w: 428,
+        h: 48,
+        layout: 'banner',
+        tag: '2020–present · ONGOING',
+        label: 'Core Foundations',
+        sub: 'Angular · SQL · RPC · ML',
+        dotX: 212,
+        stemFromY: 186,
+        dotY: 206,
+        dotLabel: '2020',
+        layerId: 'foundations'
+      },
+      {
+        id: 'case-mgmt',
+        x: 208,
+        y: 106,
+        w: 202,
+        h: 70,
+        tag: '2022–Early 2025',
+        label: 'Case Management',
+        sub: 'DB Migration · RPC · ML',
+        dotY: 206,
+        dotLabel: '2022',
+        layerId: 'case-mgmt'
+      },
+      {
+        id: 'enterprise',
+        x: 434,
+        y: 106,
+        w: 202,
+        h: 70,
+        tag: '2025–present',
+        label: 'Enterprise AI',
+        sub: 'Agentic · Two-Tower · LLM',
+        dotY: 206,
+        dotLabel: '2025',
+        layerId: 'enterprise'
+      }
     ]
   };
 
@@ -1720,6 +1787,53 @@
       'aria-label': spec.svgAriaLabel
     });
 
+    const groupEls = [];
+    for (const group of spec.groups || []) {
+      const g = createSvgEl('g', {
+        class: 'sysmap-group',
+        'data-group': group.id
+      });
+      g.appendChild(
+        createSvgEl('rect', {
+          class: 'g-box',
+          x: group.x,
+          y: group.y,
+          width: group.w,
+          height: group.h,
+          rx: typeof group.rx === 'number' ? group.rx : 13
+        })
+      );
+      if (group.label) {
+        g.appendChild(
+          createSvgEl(
+            'text',
+            {
+              class: 'g-title',
+              x: group.x + 14,
+              y: group.y + 18
+            },
+            group.label
+          )
+        );
+      }
+      if (group.sectionLabel) {
+        g.appendChild(
+          createSvgEl(
+            'text',
+            {
+              class: 'g-section',
+              x: group.sectionLabel.x,
+              y: group.sectionLabel.y,
+              'text-anchor': 'middle'
+            },
+            group.sectionLabel.text
+          )
+        );
+      }
+      svg.appendChild(g);
+      groupEls.push({ el: g, layers: group.layers || [] });
+    }
+
     const edgeEls = [];
     for (const edge of spec.edges) {
       const g = createSvgEl('g', { class: 'edge', 'data-edge': edge.id });
@@ -1748,8 +1862,9 @@
 
     const nodeEls = [];
     for (const node of spec.nodes) {
+      const isBanner = node.layout === 'banner';
       const g = createSvgEl('g', {
-        class: 'node',
+        class: isBanner ? 'node node--banner' : 'node',
         'data-node': node.id,
         'data-layer': node.layerId,
         role: 'button',
@@ -1757,17 +1872,32 @@
         'aria-label': `Inspect ${node.label}`
       });
       if (typeof node.dotY === 'number') {
-        const cx = node.x + node.w / 2;
+        const cx = typeof node.dotX === 'number' ? node.dotX : node.x + node.w / 2;
+        const stemStartY = typeof node.stemFromY === 'number' ? node.stemFromY : node.y + node.h;
         g.appendChild(
           createSvgEl('line', {
             class: 'edge-base',
             x1: cx,
-            y1: node.y + node.h,
+            y1: stemStartY,
             x2: cx,
             y2: node.dotY - 6
           })
         );
         g.appendChild(createSvgEl('circle', { class: 't-dot', cx, cy: node.dotY, r: 5.5 }));
+        if (node.dotLabel) {
+          g.appendChild(
+            createSvgEl(
+              'text',
+              {
+                class: 't-year',
+                x: cx,
+                y: node.dotY + 17,
+                'text-anchor': 'middle'
+              },
+              node.dotLabel
+            )
+          );
+        }
       }
       g.appendChild(
         createSvgEl('rect', {
@@ -1776,39 +1906,74 @@
           y: node.y,
           width: node.w,
           height: node.h,
-          rx: 10
+          rx: isBanner ? 9 : 10
         })
       );
       if (node.tag) {
-        g.appendChild(createSvgEl('text', { class: 'n-tag', x: node.x + 11, y: node.y + 18 }, node.tag));
+        g.appendChild(
+          createSvgEl(
+            'text',
+            { class: 'n-tag', x: node.x + (isBanner ? 12 : 11), y: node.y + (isBanner ? 16 : 18) },
+            node.tag
+          )
+        );
       }
-      const centerX = node.x + node.w / 2;
-      const labelY = node.sub ? node.y + (node.tag ? 40 : 32) : node.y + node.h / 2 + 5;
-      g.appendChild(
-        createSvgEl(
-          'text',
-          {
-            class: 'n-label',
-            x: centerX,
-            y: labelY,
-            'text-anchor': 'middle'
-          },
-          node.label
-        )
-      );
-      if (node.sub) {
+      if (isBanner) {
         g.appendChild(
           createSvgEl(
             'text',
             {
-              class: 'n-sub',
-              x: centerX,
-              y: labelY + 18,
-              'text-anchor': 'middle'
+              class: 'n-label',
+              x: node.x + 12,
+              y: node.y + 36,
+              'text-anchor': 'start'
             },
-            node.sub
+            node.label
           )
         );
+        if (node.sub) {
+          g.appendChild(
+            createSvgEl(
+              'text',
+              {
+                class: 'n-sub',
+                x: node.x + node.w - 12,
+                y: node.y + 35,
+                'text-anchor': 'end'
+              },
+              node.sub
+            )
+          );
+        }
+      } else {
+        const centerX = node.x + node.w / 2;
+        const labelY = node.sub ? node.y + (node.tag ? 40 : 32) : node.y + node.h / 2 + 5;
+        g.appendChild(
+          createSvgEl(
+            'text',
+            {
+              class: 'n-label',
+              x: centerX,
+              y: labelY,
+              'text-anchor': 'middle'
+            },
+            node.label
+          )
+        );
+        if (node.sub) {
+          g.appendChild(
+            createSvgEl(
+              'text',
+              {
+                class: 'n-sub',
+                x: centerX,
+                y: labelY + 18,
+                'text-anchor': 'middle'
+              },
+              node.sub
+            )
+          );
+        }
       }
       svg.appendChild(g);
       nodeEls.push(g);
@@ -1836,6 +2001,11 @@
         const isOn = btn.dataset.layer === layer.id;
         btn.classList.toggle('is-active', isOn);
         btn.setAttribute('aria-selected', String(isOn));
+      }
+
+      for (const group of groupEls) {
+        const isOn = group.layers.includes(layer.id);
+        group.el.classList.toggle('on', isOn);
       }
 
       for (const node of nodeEls) {

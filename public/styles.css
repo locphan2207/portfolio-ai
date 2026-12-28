@@ -901,6 +901,50 @@ a.icard:hover,
   fill: var(--mint);
   stroke: #d7fff4;
 }
+.sysmap .t-year {
+  fill: #647189;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  transition: fill 280ms var(--ease);
+}
+.sysmap .node.on .t-year { fill: #a7c4ef; }
+.sysmap.mig .node.on .t-year { fill: #9ef0da; }
+.sysmap .g-box {
+  fill: rgba(104, 168, 255, 0.03);
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 1.1;
+  stroke-dasharray: 4 3;
+  transition: stroke 320ms var(--ease), fill 320ms var(--ease);
+}
+.sysmap .sysmap-group.on .g-box {
+  fill: rgba(104, 168, 255, 0.055);
+  stroke: rgba(104, 168, 255, 0.44);
+  stroke-dasharray: none;
+}
+.sysmap.mig .sysmap-group.on .g-box {
+  fill: rgba(86, 227, 190, 0.05);
+  stroke: rgba(86, 227, 190, 0.46);
+}
+.sysmap .g-title {
+  fill: #7f8da6;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  transition: fill 320ms var(--ease);
+}
+.sysmap .sysmap-group.on .g-title { fill: #b7d6ff; }
+.sysmap.mig .sysmap-group.on .g-title { fill: #9ef0da; }
+.sysmap .g-section {
+  fill: #647189;
+  font-family: var(--mono);
+  font-size: 8.6px;
+  letter-spacing: 0.1em;
+  transition: fill 320ms var(--ease);
+}
+.sysmap .sysmap-group.on .g-section { fill: #8fa6c9; }
+.sysmap.mig .sysmap-group.on .g-section { fill: #7fdac1; }
 
 /* ── Composer ── */
 .composer-zone {
@@ -1493,6 +1537,8 @@ body.is-chatting .chips {
   .sysmap--stacked .n-label { font-size: 14.5px; }
   .sysmap--stacked .n-sub { font-size: 11px; }
   .sysmap .n-tag { display: none; }
+  .sysmap .node--banner .n-label,
+  .sysmap .node--banner .n-sub { transform: translateY(-6px); }
   .sysmap .t-label { font-size: 13.5px; }
   .sysmap .retire-note { font-size: 12px; }
   .sysmap .e-label { display: none; }

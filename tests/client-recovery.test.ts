@@ -1063,20 +1063,60 @@ test('career-timeline visual renders 4 milestones, supports node/keyboard clicks
     assert.equal(node.getAttribute('tabindex'), '0');
   }
 
-  // Click Smarkets milestone node -> updates caption and shows contextual follow-up button
+  // Verify Google (2020–present) group container visually wraps Foundations, Case Management, and Enterprise AI
+  const googleGroup = figure.findAll((el) => el.getAttribute('data-group') === 'google')[0];
+  assert.ok(googleGroup, 'expected Google company container group');
+  assert.equal(googleGroup.classList.contains('on'), true);
+  const groupRect = googleGroup.findAll((el) => el.classList.contains('g-box'))[0];
+  assert.ok(groupRect);
+  const gx = Number(groupRect.getAttribute('x'));
+  const gy = Number(groupRect.getAttribute('y'));
+  const gw = Number(groupRect.getAttribute('width'));
+  const gh = Number(groupRect.getAttribute('height'));
+  const getBox = (nodeId: string) => {
+    const node = nodes.find((n) => n.getAttribute('data-node') === nodeId);
+    const rect = node?.findAll((el) => el.classList.contains('n-box'))[0];
+    assert.ok(rect, `expected rect for ${nodeId}`);
+    return {
+      x: Number(rect.getAttribute('x')),
+      y: Number(rect.getAttribute('y')),
+      w: Number(rect.getAttribute('width')),
+      h: Number(rect.getAttribute('height')),
+    };
+  };
+  for (const googleChildId of ['foundations', 'case-mgmt', 'enterprise']) {
+    const b = getBox(googleChildId);
+    assert.ok(b.x >= gx && b.x + b.w <= gx + gw, `${googleChildId} should sit horizontally inside Google group`);
+    assert.ok(b.y >= gy && b.y + b.h <= gy + gh, `${googleChildId} should sit vertically inside Google group`);
+  }
+  const smarketsBox = getBox('smarkets');
+  assert.ok(smarketsBox.x + smarketsBox.w < gx, 'Smarkets should sit outside to the left of Google group');
+
+  // Click Smarkets milestone node -> deactivates Google group, updates caption, and shows contextual follow-up button
   const smarketsNode = nodes.find((n) => n.getAttribute('data-node') === 'smarkets');
   assert.ok(smarketsNode);
   smarketsNode.click();
   assert.equal(figure.dataset.activeLayer, 'smarkets');
+  assert.equal(googleGroup.classList.contains('on'), false);
   const caption = figure.findAll((el) => el.classList.contains('sysmap__cap'))[0];
   assert.match(caption?.textContent ?? '', /May 2018–Feb 2020/);
   assert.match(caption?.textContent ?? '', /9,000 users/);
 
-  // Keyboard Enter activates Enterprise AI milestone
+  // Click Case Management -> activates Google group and clearly identifies it as inside Google
+  const caseMgmtNode = nodes.find((n) => n.getAttribute('data-node') === 'case-mgmt');
+  assert.ok(caseMgmtNode);
+  caseMgmtNode.click();
+  assert.equal(figure.dataset.activeLayer, 'case-mgmt');
+  assert.equal(googleGroup.classList.contains('on'), true);
+  assert.match(caption?.textContent ?? '', /Google/i);
+
+  // Keyboard Enter activates Enterprise AI milestone inside Google
   const enterpriseNode = nodes.find((n) => n.getAttribute('data-node') === 'enterprise');
   assert.ok(enterpriseNode);
   enterpriseNode.dispatch('keydown', { key: 'Enter', preventDefault() {} });
   assert.equal(figure.dataset.activeLayer, 'enterprise');
+  assert.equal(googleGroup.classList.contains('on'), true);
+  assert.match(caption?.textContent ?? '', /Google/i);
   assert.match(caption?.textContent ?? '', /Two-Tower/i);
 
   // Switch back to Smarkets and click its contextual follow-up button
