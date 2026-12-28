@@ -38,6 +38,10 @@ APP_ID=$(gcloud alpha firebase apps list --project="<PROJECT_ID>" --platform=web
 gcloud alpha firebase apps sdk-config "${APP_ID}" --project="<PROJECT_ID>" --quiet > firebase-applet-config.json
 ```
 
+## Deployment
+
+Always merge PRs into `main` first, pull `origin/main`, and deploy via `npm run deploy` (`scripts/deploy.sh`). The script refuses to deploy from feature branches, dirty working trees, or checkouts out of sync with `origin/main`, runs `npm test` and `npm run build`, ensures `firebase-applet-config.json` is valid, and stamps `git-sha=<short-sha>` onto the Cloud Run revision. Pass `--dry-run` (`npm run deploy -- --dry-run`) to validate guards without deploying.
+
 ## Docs & Agent Setup
 
 - [DESIGN.md](DESIGN.md) — Locked frontend specification (6,600-dot 3D engine, Cute Cat & Reindeer characters, 5 thinking animations) and Google Cloud backend design.
