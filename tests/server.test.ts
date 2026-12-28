@@ -1535,3 +1535,66 @@ test('FirestoreSessionStore.listSessions stops scanning once limit is met, colle
     );
   }
 });
+
+test('GET /og-ai.png serves a 1200x630 PNG and / OpenGraph tags point to https://loc-phan.com/og-ai.png', async () => {
+  const store = new MockSessionStore();
+  const modelClient: ModelClient = {
+    configured: false,
+    async generateTurn() {
+      throw new Error('not called');
+    },
+  };
+
+  const app = createApp({
+    config: makeTestConfig(),
+    modelClient,
+    store,
+    systemInstruction: 'Test system prompt.',
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 20, perHourLimit: 40, dailyLimit: 100 }),
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', () => resolve());
+    server.once('error', reject);
+  });
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. /og-ai.png is served as 200 image/png with valid PNG signature and 1200x630 IHDR dimensions
+    const imgRes = await fetch(`${baseUrl}/og-ai.png`);
+    assert.equal(imgRes.status, 200);
+    assert.match(imgRes.headers.get('content-type') ?? '', /^image\/png\b/i);
+    const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+    assert.ok(imgBuf.length > 24 && imgBuf.length < 300 * 1024, `Unexpected og-ai.png size: ${imgBuf.length}`);
+    assert.deepEqual(
+      imgBuf.subarray(0, 8),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+    assert.equal(imgBuf.subarray(12, 16).toString('ascii'), 'IHDR');
+    assert.equal(imgBuf.readUInt32BE(16), 1200);
+    assert.equal(imgBuf.readUInt32BE(20), 630);
+
+    // 2. / HTML references https://loc-phan.com/og-ai.png for og:image and twitter:image
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+    const rootHtml = await rootRes.text();
+    assert.match(rootHtml, /<meta\s+property="og:image"\s+content="https:\/\/loc-phan\.com\/og-ai\.png">/);
+    assert.match(rootHtml, /<meta\s+property="og:image:type"\s+content="image\/png">/);
+    assert.match(rootHtml, /<meta\s+property="og:image:width"\s+content="1200">/);
+    assert.match(rootHtml, /<meta\s+property="og:image:height"\s+content="630">/);
+    assert.match(rootHtml, /<meta\s+property="og:image:alt"\s+content="[^"]+">/);
+    assert.match(rootHtml, /<meta\s+name="twitter:image"\s+content="https:\/\/loc-phan\.com\/og-ai\.png">/);
+
+    // 3. /static/ HTML retains the classic light-theme og.jpg preview
+    const staticRes = await fetch(`${baseUrl}/static/`);
+    assert.equal(staticRes.status, 200);
+    const staticHtml = await staticRes.text();
+    assert.match(staticHtml, /<meta\s+property="og:image"\s+content="https:\/\/loc-phan\.com\/static\/assets\/img\/og\.jpg">/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
