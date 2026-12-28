@@ -17,11 +17,12 @@ AI-native personal portfolio for **Loc Phan** (`locphan2207`): a Gemini-style co
 - Keep secrets, `.env*` files, system prompts (`prompts/system.md`), and Firestore writes strictly server-side; audit `firestore.rules` before releasing changes.
 - No model names in anything published (repo docs, UI, commits, or PR descriptions).
 - Commits are authored as `Loc Phan <locphan2207@gmail.com>`, with no `Co-Authored-By` or `Claude-Session` lines in commit messages or PR descriptions.
+- **Never deploy to Cloud Run from a feature branch, detached HEAD, dirty working tree, or stale checkout.** Always merge PRs into `main` first, pull `origin/main`, and deploy exclusively via `npm run deploy` (`scripts/deploy.sh`), which enforces clean `main == origin/main`, runs tests/build, ensures `firebase-applet-config.json`, and stamps `git-sha` on the Cloud Run revision.
 
 ## Environment notes
 
 - Hosting & backend target: Google Cloud Run, Gemini API / Vertex AI, Cloud Firestore (saving sessions with positive or negative visitor sentiment), and Firebase Auth (Google Sign-In locked to `locphan2207@gmail.com` if `/admin` is enabled).
-- Use `gcloud` CLI for Google Cloud / Cloud Run / Firestore operations rather than the legacy `firebase` CLI.
+- Use `gcloud` CLI for Google Cloud / Cloud Run / Firestore operations rather than the legacy `firebase` CLI; deploy production revisions via `npm run deploy` from clean, up-to-date `main`.
 - Shared skills live in `.agents/skills/`.
 - **Eval-Driven Development (EDD):** Any PR that modifies `prompts/` or `server/chat.ts` must pass `npm run eval` against the 2-tier rubric in [evals/rubric.md](evals/rubric.md) (100% Tier 1 Hard Gates pass, Tier 2 average >= 4.0 / 5 with no case < 3):
   - Local in-memory mode (all 10 cases, zero Firestore writes; requires `GOOGLE_CLOUD_PROJECT` and `GEMINI_MODEL`): `npm run eval`

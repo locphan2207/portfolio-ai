@@ -10,7 +10,8 @@
     "start": "node dist/server/index.js",
     "dev": "tsc && node dist/server/index.js",
     "test": "tsc && node --test dist/tests/*.test.js",
-    "eval": "tsc && node dist/evals/run-eval.js"
+    "eval": "tsc && node dist/evals/run-eval.js",
+    "deploy": "bash scripts/deploy.sh"
   },
   "engines": {
     "node": ">=22.0.0"
