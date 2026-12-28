@@ -23,7 +23,10 @@ import {
 export const CHAT_VISUALS = [
   'google-system',
   'career-timeline',
+  'agentic-system',
   'ml-serving',
+  'meridian-architecture',
+  'kanji-card-architecture',
   'meta-architecture',
 ] as const;
 

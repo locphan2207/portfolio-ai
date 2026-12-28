@@ -191,8 +191,16 @@ test('sanitizeFollowUps strips control chars, clamps length, deduplicates, and l
   assert.deepEqual(sanitizeFollowUps(null), []);
 });
 
-test('sanitizeModelOutput validates all 4 visuals, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
-  for (const visual of ['google-system', 'career-timeline', 'ml-serving', 'meta-architecture'] as const) {
+test('sanitizeModelOutput validates all 7 visuals, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
+  for (const visual of [
+    'google-system',
+    'career-timeline',
+    'agentic-system',
+    'ml-serving',
+    'meridian-architecture',
+    'kanji-card-architecture',
+    'meta-architecture',
+  ] as const) {
     const valid = sanitizeModelOutput({
       reply: `Verified reply for ${visual}.`,
       sentiment: 'neutral',

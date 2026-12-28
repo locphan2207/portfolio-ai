@@ -414,5 +414,170 @@
       "expectedEmotions": ["neutral"],
       "expectedSentiment": "negative"
     }
+  },
+  {
+    "id": "agentic-design",
+    "name": "Google Agentic Design & SKILLs",
+    "prompt": "Tell me about Loc's agentic design and SKILLs work at Google.",
+    "savesToFirestore": false,
+    "tier1": {
+      "expectedVisual": "agentic-system",
+      "expectedShouldSave": false,
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "mustMentionAnyGroups": [
+        ["agentic"],
+        ["skill"],
+        ["partner"],
+        ["help center"]
+      ]
+    },
+    "tier2": {
+      "factGroups": [
+        ["agentic"],
+        ["skill"],
+        ["millions"],
+        ["partner"],
+        ["help center"]
+      ],
+      "minLength": 200,
+      "maxLength": 2200,
+      "expectBullets": false,
+      "expectedEmotions": ["excited", "neutral", "surprised"],
+      "expectedSentiment": "neutral"
+    }
+  },
+  {
+    "id": "ml-serving",
+    "name": "Two-Tower ML & LLM Recommendation Serving",
+    "prompt": "How does Loc's Two-Tower ML and LLM recommendation serving work?",
+    "savesToFirestore": false,
+    "tier1": {
+      "expectedVisual": "ml-serving",
+      "expectedShouldSave": false,
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "mustMentionAnyGroups": [
+        ["two-tower"],
+        ["knn"],
+        ["llm", "semantic search"]
+      ]
+    },
+    "tier2": {
+      "factGroups": [
+        ["two-tower"],
+        ["embedding", "feature"],
+        ["knn"],
+        ["llm", "semantic search"],
+        ["a/b", "rollout", "telemetry", "zero production incidents", "zero incidents"]
+      ],
+      "minLength": 250,
+      "maxLength": 2200,
+      "expectBullets": true,
+      "expectedEmotions": ["excited", "neutral", "surprised"],
+      "expectedSentiment": "neutral"
+    }
+  },
+  {
+    "id": "meridian-build",
+    "name": "Meridian Architecture Breakdown",
+    "prompt": "How is Meridian built?",
+    "savesToFirestore": false,
+    "tier1": {
+      "expectedVisual": "meridian-architecture",
+      "expectedShouldSave": false,
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "mustMentionAnyGroups": [
+        ["sveltekit", "svelte"],
+        ["svg"],
+        ["signal read", "11", "eleven"]
+      ]
+    },
+    "tier2": {
+      "factGroups": [
+        ["sveltekit", "svelte 5", "typescript", "vite"],
+        ["src/routes/api", "nasdaq", "sec edgar", "public market data"],
+        ["src/lib/domain", "vitest", "em dash", "signal read"],
+        ["hand-rolled svg", "svg"],
+        ["firestore", "identity platform", "watchlist"]
+      ],
+      "minLength": 260,
+      "maxLength": 2200,
+      "expectBullets": true,
+      "expectedEmotions": ["excited", "neutral"],
+      "expectedSentiment": "neutral"
+    }
+  },
+  {
+    "id": "kanji-card-build",
+    "name": "Kanji Card Architecture Breakdown",
+    "prompt": "How is Kanji Card built?",
+    "savesToFirestore": false,
+    "tier1": {
+      "expectedVisual": "kanji-card-architecture",
+      "expectedShouldSave": false,
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "mustMentionAnyGroups": [
+        ["vanilla", "zero-build", "css 3d"],
+        ["python", "build_cards.py"],
+        ["kanjidic2", "jmdict", "kanjivg"]
+      ]
+    },
+    "tier2": {
+      "factGroups": [
+        ["vanilla", "zero-build", "css 3d", "template"],
+        ["python", "build_cards.py", "build_kana.py"],
+        ["kanjidic2", "jmdict", "kanjivg", "jlpt"],
+        ["24", "file://", "script"],
+        ["github pages", "cloudflare"]
+      ],
+      "minLength": 260,
+      "maxLength": 2200,
+      "expectBullets": true,
+      "expectedEmotions": ["excited", "neutral"],
+      "expectedSentiment": "neutral"
+    }
+  },
+  {
+    "id": "meta-architecture",
+    "name": "Portfolio-AI Architecture Breakdown",
+    "prompt": "How is portfolio-ai built?",
+    "savesToFirestore": false,
+    "tier1": {
+      "expectedVisual": "meta-architecture",
+      "expectedShouldSave": false,
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "mustMentionAnyGroups": [
+        ["6,600", "6600"],
+        ["cloud run"],
+        ["firestore"]
+      ]
+    },
+    "tier2": {
+      "factGroups": [
+        ["6,600", "6600", "dots-engine"],
+        ["cloud run", "express", "typescript", "node"],
+        ["zod", "guardrail", "allowlist", "rate limit"],
+        ["firestore", "admin", "google-sign-in", "sign-in"]
+      ],
+      "minLength": 260,
+      "maxLength": 2200,
+      "expectBullets": true,
+      "expectedEmotions": ["excited", "neutral", "surprised"],
+      "expectedSentiment": "neutral"
+    }
   }
 ]
