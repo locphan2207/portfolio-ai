@@ -24,10 +24,13 @@ import {
   type DigestEmailPayload,
   type DigestMailer,
 } from '../server/digest.js';
+import type { Firestore } from 'firebase-admin/firestore';
 import {
   computePrimarySentiment,
   computePrimaryTopic,
   computePrimaryVisitorEmotion,
+  DEFAULT_LIST_SESSIONS_SCAN_CAP,
+  FirestoreSessionStore,
   formatDateKey,
   isSubstantiveSentiment,
   matchesSessionFilter,
@@ -1189,5 +1192,346 @@ test('CSP headers, /static -> /static/ 301 redirect, and www.loc-phan.com -> loc
       await new Promise<void>((resolve) => server!.close(() => resolve()));
     }
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+interface FakeDocSnap {
+  id: string;
+  data: () => StoredSession;
+}
+
+interface RecordedSessionQuery {
+  collection: string;
+  orderByField: string | null;
+  orderByDirection: string | null;
+  limit: number | null;
+  startAfterId: string | null;
+  returnedCount: number;
+}
+
+function makeStoredSession(index: number, overrides: Partial<StoredSession> = {}): StoredSession {
+  const padded = String(index).padStart(12, '0');
+  const sessionId = `00000000-0000-4000-8000-${padded}`;
+  const updatedAt = new Date(Date.UTC(2026, 11, 28, 0, 0, 0) - index * 60_000).toISOString();
+  return {
+    sessionId,
+    character: index % 2 === 0 ? 'cat' : 'reindeer',
+    createdAt: updatedAt,
+    updatedAt,
+    sentiments: ['positive'],
+    primarySentiment: 'positive',
+    kind: 'sentiment',
+    isNote: false,
+    summary: `Session #${index}`,
+    messageCount: 2,
+    messages: [],
+    read: true,
+    ...overrides,
+  };
+}
+
+function createFakeSessionsFirestore(sessions: StoredSession[]) {
+  const calls: RecordedSessionQuery[] = [];
+
+  const makeQuery = (state: {
+    collection: string;
+    orderByField: string | null;
+    orderByDirection: string | null;
+    limit: number | null;
+    startAfterId: string | null;
+  }) => ({
+    orderBy(field: string, direction = 'asc') {
+      return makeQuery({ ...state, orderByField: field, orderByDirection: direction });
+    },
+    limit(n: number) {
+      return makeQuery({ ...state, limit: n });
+    },
+    startAfter(cursor: FakeDocSnap) {
+      return makeQuery({ ...state, startAfterId: cursor.id });
+    },
+    async get() {
+      assert.equal(state.collection, 'sessions');
+      const ordered = [...sessions];
+      if (state.orderByField === 'updatedAt') {
+        ordered.sort((a, b) => {
+          const cmp =
+            state.orderByDirection === 'desc'
+              ? b.updatedAt.localeCompare(a.updatedAt)
+              : a.updatedAt.localeCompare(b.updatedAt);
+          return cmp !== 0 ? cmp : a.sessionId.localeCompare(b.sessionId);
+        });
+      }
+      let startIdx = 0;
+      if (state.startAfterId !== null) {
+        const idx = ordered.findIndex((s) => s.sessionId === state.startAfterId);
+        startIdx = idx >= 0 ? idx + 1 : ordered.length;
+      }
+      const endIdx =
+        state.limit !== null ? startIdx + Math.max(0, state.limit) : ordered.length;
+      const slice = ordered.slice(startIdx, endIdx);
+      const docs: FakeDocSnap[] = slice.map((item) => ({
+        id: item.sessionId,
+        data: () => item,
+      }));
+      calls.push({ ...state, returnedCount: docs.length });
+      return { docs };
+    },
+  });
+
+  const db = {
+    collection(name: string) {
+      return makeQuery({
+        collection: name,
+        orderByField: null,
+        orderByDirection: null,
+        limit: null,
+        startAfterId: null,
+      });
+    },
+  } as unknown as Firestore;
+
+  return { db, calls };
+}
+
+test('FirestoreSessionStore.listSessions uses a single query of size limit when no filter is active', async () => {
+  const sessions = Array.from({ length: 120 }, (_, i) => makeStoredSession(i));
+  const { db, calls } = createFakeSessionsFirestore(sessions);
+  const store = new FirestoreSessionStore('test-project', 'test-db', { db });
+
+  const defaultResult = await store.listSessions();
+  assert.equal(defaultResult.length, 50);
+  assert.equal(defaultResult[0]?.sessionId, sessions[0]?.sessionId);
+  assert.equal(defaultResult[49]?.sessionId, sessions[49]?.sessionId);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], {
+    collection: 'sessions',
+    orderByField: 'updatedAt',
+    orderByDirection: 'desc',
+    limit: 50,
+    startAfterId: null,
+    returnedCount: 50,
+  });
+
+  calls.length = 0;
+  const allExplicit = await store.listSessions({ sentiment: 'all', unreadOnly: false, limit: 25 });
+  assert.equal(allExplicit.length, 25);
+  assert.equal(allExplicit[0]?.sessionId, sessions[0]?.sessionId);
+  assert.equal(allExplicit[24]?.sessionId, sessions[24]?.sessionId);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.limit, 25);
+  assert.equal(calls[0]?.startAfterId, null);
+});
+
+test('FirestoreSessionStore.listSessions paginates via startAfter across pages for sentiment and unreadOnly filters', async () => {
+  const sessions = Array.from({ length: 260 }, (_, i) => {
+    // Indices 0..119: read positive non-note sessions (pushing all matches past both limit=50 and page 1=100)
+    if (i < 120) {
+      return makeStoredSession(i);
+    }
+    if (i === 125 || i === 210) {
+      return makeStoredSession(i, { isNote: true, kind: 'note' });
+    }
+    if (i === 235) {
+      // Legacy note doc with kind === 'note' and isNote omitted
+      const legacy = makeStoredSession(i, { kind: 'note' });
+      delete legacy.isNote;
+      return legacy;
+    }
+    if (i === 130 || i === 205) {
+      return makeStoredSession(i, {
+        sentiments: ['negative'],
+        primarySentiment: 'negative',
+        read: false,
+      });
+    }
+    if (i === 240) {
+      return makeStoredSession(i, {
+        sentiments: ['negative'],
+        primarySentiment: 'negative',
+        read: true,
+      });
+    }
+    if (i === 180) {
+      return makeStoredSession(i, { read: false });
+    }
+    return makeStoredSession(i);
+  });
+
+  const { db, calls } = createFakeSessionsFirestore(sessions);
+  const store = new FirestoreSessionStore('test-project', 'test-db', { db });
+
+  // 1. sentiment: 'notes' scans past page 1 and matches both isNote: true and legacy kind: 'note'
+  const notes = await store.listSessions({ sentiment: 'notes', limit: 50 });
+  assert.deepEqual(
+    notes.map((s) => s.sessionId),
+    [sessions[125]!.sessionId, sessions[210]!.sessionId, sessions[235]!.sessionId],
+  );
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0]?.startAfterId, null);
+  assert.equal(calls[1]?.startAfterId, sessions[99]!.sessionId);
+  assert.equal(calls[2]?.startAfterId, sessions[199]!.sessionId);
+
+  // 2. sentiment: 'negative' returns matches beyond first 100 in updatedAt desc order
+  calls.length = 0;
+  const negatives = await store.listSessions({ sentiment: 'negative', limit: 50 });
+  assert.deepEqual(
+    negatives.map((s) => s.sessionId),
+    [sessions[130]!.sessionId, sessions[205]!.sessionId, sessions[240]!.sessionId],
+  );
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1]?.startAfterId, sessions[99]!.sessionId);
+
+  // 3. unreadOnly: true returns unread docs beyond first 100 in updatedAt desc order
+  calls.length = 0;
+  const unread = await store.listSessions({ unreadOnly: true, limit: 50 });
+  assert.deepEqual(
+    unread.map((s) => s.sessionId),
+    [sessions[130]!.sessionId, sessions[180]!.sessionId, sessions[205]!.sessionId],
+  );
+  assert.equal(calls.length, 3);
+
+  // 4. Combined filter (sentiment: 'negative' + unreadOnly: true)
+  calls.length = 0;
+  const unreadNegatives = await store.listSessions({
+    sentiment: 'negative',
+    unreadOnly: true,
+    limit: 50,
+  });
+  assert.deepEqual(
+    unreadNegatives.map((s) => s.sessionId),
+    [sessions[130]!.sessionId, sessions[205]!.sessionId],
+  );
+  assert.equal(calls.length, 3);
+});
+
+test('FirestoreSessionStore.listSessions stops scanning once limit is met, collection ends, or scan cap is reached', async () => {
+  // 1. Stops immediately once limit matches are collected without reading further pages
+  {
+    const matchIndices = new Set([2, 7, 11, 13, 15, 17, 19, 25, 35, 45]);
+    const sessions = Array.from({ length: 100 }, (_, i) =>
+      makeStoredSession(i, matchIndices.has(i) ? { isNote: true, kind: 'note' } : {}),
+    );
+    const { db, calls } = createFakeSessionsFirestore(sessions);
+    const store = new FirestoreSessionStore('test-project', 'test-db', {
+      db,
+      filterBatchSize: 10,
+      maxFilterScan: 100,
+    });
+
+    const result = await store.listSessions({ sentiment: 'notes', limit: 5 });
+    assert.deepEqual(
+      result.map((s) => s.sessionId),
+      [2, 7, 11, 13, 15].map((i) => sessions[i]!.sessionId),
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]?.startAfterId, null);
+    assert.equal(calls[1]?.startAfterId, sessions[9]!.sessionId);
+  }
+
+  // 2. Stops when collection ends on a partial page (no redundant empty trailing query)
+  {
+    const sessions = Array.from({ length: 25 }, (_, i) =>
+      makeStoredSession(i, i === 12 || i === 24 ? { isNote: true, kind: 'note' } : {}),
+    );
+    const { db, calls } = createFakeSessionsFirestore(sessions);
+    const store = new FirestoreSessionStore('test-project', 'test-db', {
+      db,
+      filterBatchSize: 10,
+      maxFilterScan: 100,
+    });
+
+    const result = await store.listSessions({ sentiment: 'notes', limit: 50 });
+    assert.deepEqual(
+      result.map((s) => s.sessionId),
+      [sessions[12]!.sessionId, sessions[24]!.sessionId],
+    );
+    assert.deepEqual(
+      calls.map((c) => c.returnedCount),
+      [10, 10, 5],
+    );
+  }
+
+  // 3. Terminates cleanly when collection size is an exact multiple of batchSize or empty
+  {
+    const exactSessions = Array.from({ length: 20 }, (_, i) =>
+      makeStoredSession(i, i === 19 ? { read: false } : {}),
+    );
+    const exactFake = createFakeSessionsFirestore(exactSessions);
+    const exactStore = new FirestoreSessionStore('test-project', 'test-db', {
+      db: exactFake.db,
+      filterBatchSize: 10,
+      maxFilterScan: 100,
+    });
+    const exactResult = await exactStore.listSessions({ unreadOnly: true, limit: 50 });
+    assert.deepEqual(
+      exactResult.map((s) => s.sessionId),
+      [exactSessions[19]!.sessionId],
+    );
+    assert.deepEqual(
+      exactFake.calls.map((c) => c.returnedCount),
+      [10, 10, 0],
+    );
+
+    const emptyFake = createFakeSessionsFirestore([]);
+    const emptyStore = new FirestoreSessionStore('test-project', 'test-db', {
+      db: emptyFake.db,
+      filterBatchSize: 10,
+      maxFilterScan: 100,
+    });
+    const emptyResult = await emptyStore.listSessions({ sentiment: 'negative', limit: 50 });
+    assert.deepEqual(emptyResult, []);
+    assert.equal(emptyFake.calls.length, 1);
+    assert.equal(emptyFake.calls[0]?.returnedCount, 0);
+  }
+
+  // 4. Stops at default scan cap (1,000 docs) so sparse filters never cause unbounded reads
+  {
+    const totalDocs = DEFAULT_LIST_SESSIONS_SCAN_CAP + 200;
+    const sessions = Array.from({ length: totalDocs }, (_, i) =>
+      makeStoredSession(
+        i,
+        i === 400 || i === DEFAULT_LIST_SESSIONS_SCAN_CAP - 1 || i >= DEFAULT_LIST_SESSIONS_SCAN_CAP
+          ? { sentiments: ['negative'], primarySentiment: 'negative' }
+          : {},
+      ),
+    );
+    const { db, calls } = createFakeSessionsFirestore(sessions);
+    const store = new FirestoreSessionStore('test-project', 'test-db', { db });
+
+    const result = await store.listSessions({ sentiment: 'negative', limit: 50 });
+    assert.deepEqual(
+      result.map((s) => s.sessionId),
+      [sessions[400]!.sessionId, sessions[DEFAULT_LIST_SESSIONS_SCAN_CAP - 1]!.sessionId],
+    );
+    const totalScanned = calls.reduce((sum, c) => sum + c.returnedCount, 0);
+    assert.equal(totalScanned, DEFAULT_LIST_SESSIONS_SCAN_CAP);
+    assert.equal(calls.length, 10);
+  }
+
+  // 5. Clamps final page size to remaining scan budget when scan cap is not a multiple of batchSize
+  {
+    const sessions = Array.from({ length: 50 }, (_, i) =>
+      makeStoredSession(i, i === 24 || i === 25 ? { read: false } : {}),
+    );
+    const { db, calls } = createFakeSessionsFirestore(sessions);
+    const store = new FirestoreSessionStore('test-project', 'test-db', {
+      db,
+      filterBatchSize: 10,
+      maxFilterScan: 25,
+    });
+
+    const result = await store.listSessions({ unreadOnly: true, limit: 50 });
+    assert.deepEqual(
+      result.map((s) => s.sessionId),
+      [sessions[24]!.sessionId],
+    );
+    assert.deepEqual(
+      calls.map((c) => c.limit),
+      [10, 10, 5],
+    );
+    assert.equal(
+      calls.reduce((sum, c) => sum + c.returnedCount, 0),
+      25,
+    );
   }
 });
