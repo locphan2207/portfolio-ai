@@ -27,6 +27,23 @@
     { label: 'Leave Loc a note', action: 'leave-note' }
   ];
 
+  function isAiPortfolioSelfUrl(rawUrl) {
+    if (typeof rawUrl !== 'string') return false;
+    const url = rawUrl.trim();
+    if (!url) return false;
+    try {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase();
+      const isRootPortfolioHost =
+        parsed.protocol === 'https:' &&
+        (host === 'loc-phan.cloud.run' || host === 'loc-phan.com' || host === 'www.loc-phan.com');
+      const isStaticPath = /^\/static(?:\/|$)/i.test(parsed.pathname);
+      return isRootPortfolioHost && !isStaticPath;
+    } catch {
+      return false;
+    }
+  }
+
   function getFeaturedProjectAction(card) {
     if (!card || typeof card !== 'object') return null;
     const title = typeof card.title === 'string' ? card.title.trim() : '';
@@ -46,23 +63,9 @@
         prompt: 'How is Kanji Card built?'
       };
     }
-    let isAiPortfolioUrl = false;
-    if (url) {
-      try {
-        const parsed = new URL(url);
-        const host = parsed.hostname.toLowerCase();
-        const isRootPortfolioHost =
-          parsed.protocol === 'https:' &&
-          (host === 'loc-phan.cloud.run' || host === 'loc-phan.com' || host === 'www.loc-phan.com');
-        const isStaticPath = /^\/static(?:\/|$)/i.test(parsed.pathname);
-        isAiPortfolioUrl = isRootPortfolioHost && !isStaticPath;
-      } catch {
-        isAiPortfolioUrl = false;
-      }
-    }
     if (
       /portfolio-ai|interactive ai portfolio|\bai portfolio\b/i.test(title) ||
-      isAiPortfolioUrl
+      isAiPortfolioSelfUrl(url)
     ) {
       return {
         id: 'portfolio-ai',
@@ -71,6 +74,36 @@
       };
     }
     return null;
+  }
+
+  function getAnsweredArchitectureProjectIds(context) {
+    const answered = new Set();
+    if (!context || typeof context !== 'object') return answered;
+    const visual = typeof context.visual === 'string' ? context.visual.trim().toLowerCase() : '';
+    if (visual === 'meta-architecture') {
+      answered.add('portfolio-ai');
+    }
+    const prompt = typeof context.prompt === 'string' ? context.prompt.trim() : '';
+    if (!prompt) return answered;
+    const hasBuildIntent =
+      /\b(how\s+(?:is|was|are|does|did)\b|built\b|build\b|architect(?:ure|ed)?\b|tech\s*stack\b|stack\b|under\s+the\s+hood\b|works?\b)/i.test(
+        prompt
+      );
+    if (!hasBuildIntent) return answered;
+    if (/\bmeridian\b|\bmeridianstock\b/i.test(prompt)) {
+      answered.add('meridian');
+    }
+    if (/\bkanji\s*card\b|\bkanjicard\b/i.test(prompt)) {
+      answered.add('kanji-card');
+    }
+    if (
+      /\bportfolio-ai\b|\binteractive\s+ai\s+portfolio\b|\bai\s+portfolio\b|\bthis\s+(?:ai\s+)?(?:portfolio|site|website|app)\b/i.test(
+        prompt
+      )
+    ) {
+      answered.add('portfolio-ai');
+    }
+    return answered;
   }
 
   function sanitizeFollowUpChips(raw) {
@@ -486,7 +519,9 @@
     OWNER_EMAIL,
     VERIFIED_PROFILE_LINKS,
     INSPECTOR_EMPTY_PAYLOAD_TEXT,
+    isAiPortfolioSelfUrl,
     getFeaturedProjectAction,
+    getAnsweredArchitectureProjectIds,
     detectCameoTopic,
     buildSanitizedTurnTelemetry,
     sanitizeFollowUpChips,
@@ -1043,22 +1078,34 @@
     }
   }
 
-  function renderInlineCards(cards) {
+  function renderInlineCards(cards, context) {
     if (!Array.isArray(cards) || cards.length === 0) return null;
+    const answeredProjectIds = getAnsweredArchitectureProjectIds(context);
     const grid = document.createElement('div');
     grid.className = 'inline-cards';
 
     for (const card of cards) {
-      const hasUrl = typeof card.url === 'string' && card.url.length > 0;
+      const rawUrl = typeof card.url === 'string' ? card.url.trim() : '';
       const projectAction = getFeaturedProjectAction(card);
-      const isProjectCard = Boolean(projectAction);
-      const el = document.createElement(hasUrl && !isProjectCard ? 'a' : 'div');
+      const isSelfPortfolioCard = Boolean(projectAction && projectAction.id === 'portfolio-ai');
+      const isAlreadyAnswered = Boolean(projectAction && answeredProjectIds.has(projectAction.id));
+
+      // Avoid repeating a self-referential portfolio-ai card right below an answer
+      // that already explained how portfolio-ai is built.
+      if (isSelfPortfolioCard && isAlreadyAnswered) {
+        continue;
+      }
+
+      const effectiveAction = isAlreadyAnswered ? null : projectAction;
+      const isProjectCard = Boolean(effectiveAction);
+      const hasExternalUrl = rawUrl.length > 0 && !isAiPortfolioSelfUrl(rawUrl);
+      const el = document.createElement(hasExternalUrl && !isProjectCard ? 'a' : 'div');
       el.className = isProjectCard ? 'icard icard--project' : 'icard';
-      if (isProjectCard && projectAction) {
-        el.dataset.project = projectAction.id;
-      } else if (hasUrl) {
-        el.href = card.url;
-        if (card.url.startsWith('https://')) {
+      if (isProjectCard && effectiveAction) {
+        el.dataset.project = effectiveAction.id;
+      } else if (hasExternalUrl) {
+        el.href = rawUrl;
+        if (rawUrl.startsWith('https://')) {
           el.target = '_blank';
           el.rel = 'noopener noreferrer';
         }
@@ -1080,30 +1127,30 @@
       desc.textContent = card.desc;
       el.appendChild(desc);
 
-      if (isProjectCard && projectAction) {
+      if (isProjectCard && effectiveAction) {
         const actions = document.createElement('div');
         actions.className = 'icard__actions';
 
         const askBtn = document.createElement('button');
         askBtn.type = 'button';
         askBtn.className = 'icard__ask-btn';
-        askBtn.dataset.prompt = projectAction.prompt;
-        askBtn.setAttribute('data-prompt', projectAction.prompt);
-        askBtn.setAttribute('aria-label', projectAction.prompt);
-        askBtn.textContent = projectAction.label;
+        askBtn.dataset.prompt = effectiveAction.prompt;
+        askBtn.setAttribute('data-prompt', effectiveAction.prompt);
+        askBtn.setAttribute('aria-label', effectiveAction.prompt);
+        askBtn.textContent = effectiveAction.label;
         askBtn.disabled = busy;
         askBtn.addEventListener('click', () => {
           soundEngine.playChipClick();
-          void sendPrompt(projectAction.prompt);
+          void sendPrompt(effectiveAction.prompt);
         });
         projectAskButtons.push(askBtn);
         actions.appendChild(askBtn);
 
-        if (hasUrl) {
+        if (hasExternalUrl) {
           const extLink = document.createElement('a');
           extLink.className = 'icard__link';
-          extLink.href = card.url;
-          if (card.url.startsWith('https://')) {
+          extLink.href = rawUrl;
+          if (rawUrl.startsWith('https://')) {
             extLink.target = '_blank';
             extLink.rel = 'noopener noreferrer';
           }
@@ -1117,7 +1164,7 @@
       grid.appendChild(el);
     }
 
-    return grid;
+    return grid.children.length > 0 ? grid : null;
   }
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1922,11 +1969,11 @@
     return null;
   }
 
-  function revealReply(aMsg, textEl, fullReply, cards, visual, isError, onDone) {
+  function revealReply(aMsg, textEl, fullReply, cards, visual, isError, onDone, promptText) {
     const appendExtras = () => {
       const visualEl = renderVisual(visual);
       if (visualEl) aMsg.appendChild(visualEl);
-      const cardsEl = renderInlineCards(cards);
+      const cardsEl = renderInlineCards(cards, { prompt: promptText, visual });
       if (cardsEl) aMsg.appendChild(cardsEl);
       if (typeof onDone === 'function') {
         onDone();
@@ -2586,12 +2633,21 @@
       }
       if (turnCap.status === 'reached') {
         renderLimitReachedChips();
-        revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false, () => {
-          appendProactiveTurnLimitWrapUp();
-        });
+        revealReply(
+          aMsg,
+          textEl,
+          replyText,
+          data.cards || [],
+          data.visual || null,
+          false,
+          () => {
+            appendProactiveTurnLimitWrapUp();
+          },
+          q
+        );
       } else {
         updateFollowUpChips(data.followUps);
-        revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false);
+        revealReply(aMsg, textEl, replyText, data.cards || [], data.visual || null, false, undefined, q);
       }
     } catch (err) {
       thinkRow.remove();

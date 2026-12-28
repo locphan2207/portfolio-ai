@@ -15,11 +15,16 @@ interface ClientHelpers {
   MAX_FOLLOW_UP_CHARS: number;
   DEFAULT_CHAT_TIMEOUT_MS: number;
   OWNER_EMAIL: string;
+  isAiPortfolioSelfUrl(rawUrl: unknown): boolean;
   getFeaturedProjectAction(card: { title?: string; url?: string | null }): {
     id: string;
     label: string;
     prompt: string;
   } | null;
+  getAnsweredArchitectureProjectIds(context?: {
+    prompt?: string;
+    visual?: string | null;
+  }): Set<string>;
   detectCameoTopic(input: {
     prompt?: string;
     reply?: string;
@@ -961,6 +966,199 @@ test('featured project cards render Ask how it is built without nesting button i
     fallbackChips.map((c) => c.textContent),
     ['Google systems', 'Side projects', 'Work at Smarkets', 'Get in touch'],
   );
+});
+
+test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-site URLs and answered build prompts', () => {
+  const helpers = loadHelpersOnly();
+
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/'), true);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://www.loc-phan.com/'), true);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.cloud.run/'), true);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/static/'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://meridianstock.app/'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://github.com/locphan2207'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com.evil.example/'), false);
+
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: "Show me Loc's side projects.", visual: null })],
+    [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Meridian', visual: null })],
+    [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'What does Loc build at Google?', visual: 'google-system' })],
+    [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How is portfolio-ai built?', visual: 'meta-architecture' })],
+    ['portfolio-ai'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How does this AI portfolio work?', visual: null })],
+    ['portfolio-ai'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Walk me through your code', visual: 'meta-architecture' })],
+    ['portfolio-ai'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How is Meridian built?', visual: null })],
+    ['meridian'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: "Tell me about Kanji Card's architecture", visual: null })],
+    ['kanji-card'],
+  );
+});
+
+test('inline project cards omit redundant Ask how it is built loops and self-referential Visit site links', async () => {
+  let turn = 0;
+
+  const harness = createClientHarness({
+    fetchImpl: async () => {
+      turn += 1;
+      if (turn === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here are Loc’s featured 2026 projects.',
+            emotion: 'excited',
+            visual: null,
+            cards: [
+              {
+                kicker: 'STOCK INSIGHTS',
+                title: 'Meridian',
+                desc: 'Plain-English stock verdicts.',
+                url: 'https://meridianstock.app/',
+              },
+              {
+                kicker: 'INTERACTIVE PORTFOLIO',
+                title: 'Interactive AI Portfolio',
+                desc: '6,600-dot 3D companion.',
+                url: 'https://loc-phan.com/',
+              },
+            ],
+            followUps: [],
+          }),
+        };
+      }
+      if (turn === 2) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here is how portfolio-ai is built.',
+            emotion: 'excited',
+            visual: 'meta-architecture',
+            cards: [
+              {
+                kicker: 'Portfolio Architecture',
+                title: 'Interactive AI Portfolio',
+                desc: 'Explore the live conversational portfolio combining a 3D dot engine with Vertex AI and Cloud Run.',
+                url: 'https://loc-phan.com/',
+              },
+            ],
+            followUps: ['How is Meridian built?'],
+          }),
+        };
+      }
+      if (turn === 3) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here is how portfolio-ai is built, plus other featured projects.',
+            emotion: 'excited',
+            visual: 'meta-architecture',
+            cards: [
+              {
+                kicker: 'Portfolio Architecture',
+                title: 'Interactive AI Portfolio',
+                desc: 'Self-referential card should be omitted.',
+                url: 'https://loc-phan.com/',
+              },
+              {
+                kicker: 'Featured Project',
+                title: 'Kanji Card',
+                desc: 'Tactile paper-like Japanese flashcards.',
+                url: 'https://kanjicard.app/',
+              },
+            ],
+            followUps: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply: 'Meridian is built with SvelteKit, TypeScript, and Vite.',
+          emotion: 'excited',
+          visual: null,
+          cards: [
+            {
+              kicker: 'Featured Project',
+              title: 'Meridian',
+              desc: 'Plain-English stock verdicts.',
+              url: 'https://meridianstock.app/',
+            },
+          ],
+          followUps: [],
+        }),
+      };
+    },
+  });
+
+  // Turn 1: Side projects list keeps Ask how it's built on Interactive AI Portfolio,
+  // but hides Visit site ↗ since https://loc-phan.com/ is the current site.
+  harness.submitPrompt("Show me Loc's side projects.");
+  await flushAsync(50);
+
+  const turn1Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[0];
+  const turn1PortfolioCard = turn1Assistant?.findAll((el) => el.dataset.project === 'portfolio-ai')[0];
+  assert.ok(turn1PortfolioCard);
+  assert.equal(turn1PortfolioCard.findAll((el) => el.classList.contains('icard__ask-btn')).length, 1);
+  assert.equal(turn1PortfolioCard.findAll((el) => el.classList.contains('icard__link')).length, 0);
+
+  // Turn 2: Clicking Ask how it's built on Interactive AI Portfolio omits the redundant
+  // self-referential Portfolio Architecture card completely (no infinite loop).
+  const portfolioAskBtn = turn1PortfolioCard.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  portfolioAskBtn?.click();
+  await flushAsync(50);
+
+  const turn2Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[1];
+  assert.ok(turn2Assistant);
+  assert.equal(turn2Assistant.findAll((el) => el.getAttribute('data-visual') === 'meta-architecture').length, 1);
+  assert.equal(turn2Assistant.findAll((el) => el.classList.contains('inline-cards')).length, 0);
+  assert.equal(turn2Assistant.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+
+  // Turn 3: Asking how portfolio-ai is built still renders OTHER project cards cleanly.
+  harness.submitPrompt('How is portfolio-ai built?');
+  await flushAsync(50);
+
+  const turn3Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[2];
+  assert.ok(turn3Assistant);
+  const turn3Cards = turn3Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn3Cards.length, 1);
+  assert.equal(turn3Cards[0]?.dataset.project, 'kanji-card');
+  assert.equal(turn3Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 1);
+  assert.equal(turn3Cards[0]?.findAll((el) => el.classList.contains('icard__link')).length, 1);
+
+  // Turn 4: Asking how Meridian is built renders the Meridian card as a direct external link
+  // without a redundant Ask how it's built button.
+  harness.submitPrompt('How is Meridian built?');
+  await flushAsync(50);
+
+  const turn4Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[3];
+  assert.ok(turn4Assistant);
+  const turn4Cards = turn4Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn4Cards.length, 1);
+  assert.equal(turn4Cards[0]?.tagName, 'A');
+  assert.equal(turn4Cards[0]?.href, 'https://meridianstock.app/');
+  assert.equal(turn4Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
 });
 
 test('clicking a dynamic follow-up chip submits it immediately and New chat resets chips to starters', async () => {
