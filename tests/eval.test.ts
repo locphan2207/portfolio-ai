@@ -700,6 +700,30 @@ test('gradeEvalCase enforces exact per-project visual routing and catches cross-
   assert.equal(mixedUpAgentic.tier1Passed, false);
   assert.ok(mixedUpAgentic.tier1Failures.some((f) => f.gate === 'visual-trigger'));
 
+  // Padding an agentic-design reply with Two-Tower ML / KNN recommendation details must fail Tier 1
+  const paddedAgentic = gradeEvalCase(agenticCase, {
+    reply:
+      'Since Q4 2026, Loc has worked on a customer-facing agentic system reaching millions of customers, authoring SKILLs that query partner-team tools and fetch help center articles.\n' +
+      '- **Recommendation Engine:** He also built live serving for a Two-Tower recommendation model with KNN ranking.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'agentic-system',
+    cards: [],
+  });
+  assert.equal(paddedAgentic.tier1Passed, false);
+  assert.ok(
+    paddedAgentic.tier1Failures.some(
+      (f) => f.gate === 'side-projects-focus' && f.reason.includes('two-tower'),
+    ),
+  );
+  assert.ok(
+    paddedAgentic.tier1Failures.some(
+      (f) => f.gate === 'side-projects-focus' && f.reason.includes('knn'),
+    ),
+  );
+
   const mlCase = getCase('ml-serving');
   const goodMl = gradeEvalCase(mlCase, {
     reply:
