@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import {
+  getFirestore,
+  type Firestore,
+  type QueryDocumentSnapshot,
+} from 'firebase-admin/firestore';
 
 export type CharacterId = 'cat' | 'reindeer';
 export type Sentiment = 'positive' | 'negative' | 'neutral';
@@ -184,6 +188,10 @@ export function sanitizeNoteContact(raw: string | undefined): string | undefined
 
 export function isNoteSession(item: Pick<StoredSession, 'kind' | 'isNote'>): boolean {
   return item.isNote === true || item.kind === 'note';
+}
+
+export function hasActiveSessionFilter(query: ListSessionsQuery): boolean {
+  return Boolean(query.unreadOnly || (query.sentiment && query.sentiment !== 'all'));
 }
 
 export function matchesSessionFilter(item: StoredSession, query: ListSessionsQuery): boolean {
@@ -375,13 +383,42 @@ export function ensureFirebaseAdminApp(projectId?: string | null) {
   return projectId ? initializeApp({ projectId }) : initializeApp();
 }
 
+export const DEFAULT_LIST_SESSIONS_BATCH_SIZE = 100;
+export const DEFAULT_LIST_SESSIONS_SCAN_CAP = 1000;
+
+export interface FirestoreSessionStoreOptions {
+  db?: Firestore;
+  filterBatchSize?: number;
+  maxFilterScan?: number;
+}
+
 export class FirestoreSessionStore implements SessionStore {
   readonly enabled = true;
   private readonly db: Firestore;
+  private readonly filterBatchSize: number;
+  private readonly maxFilterScan: number;
 
-  constructor(projectId: string, databaseId: string) {
-    const app = ensureFirebaseAdminApp(projectId);
-    this.db = getFirestore(app, databaseId);
+  constructor(
+    projectId: string,
+    databaseId: string,
+    options: FirestoreSessionStoreOptions = {},
+  ) {
+    if (options.db) {
+      this.db = options.db;
+    } else {
+      const app = ensureFirebaseAdminApp(projectId);
+      this.db = getFirestore(app, databaseId);
+    }
+    const rawBatchSize =
+      typeof options.filterBatchSize === 'number' && Number.isFinite(options.filterBatchSize)
+        ? Math.trunc(options.filterBatchSize)
+        : DEFAULT_LIST_SESSIONS_BATCH_SIZE;
+    const rawMaxScan =
+      typeof options.maxFilterScan === 'number' && Number.isFinite(options.maxFilterScan)
+        ? Math.trunc(options.maxFilterScan)
+        : DEFAULT_LIST_SESSIONS_SCAN_CAP;
+    this.filterBatchSize = Math.max(1, rawBatchSize);
+    this.maxFilterScan = Math.max(1, rawMaxScan);
   }
 
   async hasSession(sessionId: string): Promise<boolean> {
@@ -497,15 +534,63 @@ export class FirestoreSessionStore implements SessionStore {
   }
 
   async listSessions(query: ListSessionsQuery = {}): Promise<StoredSession[]> {
-    const limit = Math.min(Math.max(query.limit ?? 50, 1), 100);
-    const snap = await this.db
-      .collection('sessions')
-      .orderBy('updatedAt', 'desc')
-      .limit(limit)
-      .get();
+    const rawLimit =
+      typeof query.limit === 'number' && Number.isFinite(query.limit)
+        ? Math.trunc(query.limit)
+        : 50;
+    const limit = Math.min(Math.max(rawLimit, 1), 100);
+    const sessionsRef = this.db.collection('sessions');
 
-    const items = snap.docs.map((d) => d.data() as StoredSession);
-    return items.filter((item) => matchesSessionFilter(item, query));
+    if (!hasActiveSessionFilter(query)) {
+      const snap = await sessionsRef
+        .orderBy('updatedAt', 'desc')
+        .limit(limit)
+        .get();
+      return snap.docs.map((d) => d.data() as StoredSession);
+    }
+
+    const results: StoredSession[] = [];
+    const maxScan = this.maxFilterScan;
+    const batchSize = this.filterBatchSize;
+    let scanned = 0;
+    let lastDoc: QueryDocumentSnapshot | null = null;
+
+    while (results.length < limit && scanned < maxScan) {
+      const pageLimit = Math.min(batchSize, maxScan - scanned);
+      let pageQuery = sessionsRef
+        .orderBy('updatedAt', 'desc')
+        .limit(pageLimit);
+      if (lastDoc) {
+        pageQuery = pageQuery.startAfter(lastDoc);
+      }
+
+      const snap = await pageQuery.get();
+      if (snap.docs.length === 0) {
+        break;
+      }
+
+      scanned += snap.docs.length;
+      for (const doc of snap.docs) {
+        const item = doc.data() as StoredSession;
+        if (matchesSessionFilter(item, query)) {
+          results.push(item);
+          if (results.length >= limit) {
+            break;
+          }
+        }
+      }
+
+      if (snap.docs.length < pageLimit) {
+        break;
+      }
+
+      lastDoc = snap.docs[snap.docs.length - 1] ?? null;
+      if (!lastDoc) {
+        break;
+      }
+    }
+
+    return results;
   }
 
   async updateReadStatus(sessionId: string, read: boolean): Promise<boolean> {
