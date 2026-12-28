@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Fraunces";
+  src: url("/portfolio/assets/fonts/fraunces-latin.woff2") format("woff2-variations");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 :root {
   --bg: #030407;
@@ -14,6 +22,7 @@
   --rose: #ff6b93;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --serif: "Fraunces", ui-serif, Georgia, "Times New Roman", serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --chat-max-width: 980px;
 }
@@ -84,15 +93,27 @@ body.is-thinking .read-scrim { opacity: 0.42; }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  font-size: 0.88rem;
-  font-weight: 550;
-  letter-spacing: -0.01em;
+  gap: 10px;
+  font-family: var(--serif);
+  font-variation-settings: "SOFT" 0, "WONK" 1;
+  font-size: 1.28rem;
+  font-weight: 560;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  color: #f8fbff;
+  text-shadow:
+    0 1px 12px rgba(3, 4, 7, 0.88),
+    0 0 22px rgba(104, 168, 255, 0.28);
+  white-space: nowrap;
 }
 .brand__dot {
-  width: 7px; height: 7px; border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 12px rgba(104, 168, 255, 0.9);
+  box-shadow: 0 0 14px rgba(104, 168, 255, 0.95), 0 0 4px rgba(190, 220, 255, 0.65);
+  transform: translateY(0.5px);
   transition: background 300ms ease, box-shadow 300ms ease;
 }
 body.is-thinking .brand__dot { background: var(--mint); box-shadow: 0 0 14px var(--mint); }
@@ -1447,8 +1468,12 @@ body.is-chatting .chips {
   }
   .brand {
     white-space: nowrap;
-    font-size: 0.82rem;
+    font-size: 1.04rem;
     gap: 7px;
+  }
+  .brand__dot {
+    width: 7px;
+    height: 7px;
   }
   .top-actions {
     gap: 5px;
