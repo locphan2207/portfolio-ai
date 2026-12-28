@@ -15,6 +15,12 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --chat-max-width: 980px;
+}
+@media (min-width: 1600px) {
+  :root {
+    --chat-max-width: 1040px;
+  }
 }
 html, body {
   margin: 0;
@@ -278,7 +284,7 @@ body.is-chatting .greeting {
 .messages-wrap {
   display: none;
   position: relative;
-  width: min(740px, 100%);
+  width: min(var(--chat-max-width), 100%);
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -357,7 +363,7 @@ body.is-chatting .messages-wrap { display: flex; }
   background: var(--accent);
 }
 .msg__text {
-  max-width: 64ch;
+  max-width: min(100ch, 100%);
   font-size: 0.94rem;
   line-height: 1.62;
   color: #dce5f4;
@@ -898,7 +904,7 @@ a.icard:hover,
 
 /* ── Composer ── */
 .composer-zone {
-  width: min(740px, 100%);
+  width: min(var(--chat-max-width), 100%);
   max-width: 100%;
   min-width: 0;
   flex-shrink: 0;
@@ -998,20 +1004,22 @@ a.icard:hover,
   width: 100%;
 }
 body.is-chatting .chips {
-  justify-content: flex-start;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-x: visible;
+  overflow-y: visible;
+  padding-bottom: 0;
 }
-body.is-chatting .chips::-webkit-scrollbar { display: none; }
 .chip {
-  flex-shrink: 0;
-  white-space: nowrap;
+  flex-shrink: 1;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: center;
+  line-height: 1.3;
   padding: 6px 13px;
-  border-radius: 999px;
+  border-radius: 18px;
   font-size: 0.80rem;
   color: #b5c3d9;
   background: rgba(18, 24, 38, 0.78);
@@ -1053,7 +1061,7 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
 
 /* ── Inline Leave Loc a Note Card ── */
 .note-card {
-  width: min(540px, 100%);
+  width: min(680px, 100%);
   padding: 13px 15px 14px;
   border-radius: 15px;
   background: rgba(11, 16, 26, 0.86);
@@ -1443,9 +1451,13 @@ body.is-chatting .chips::-webkit-scrollbar { display: none; }
   body.is-chatting .composer-zone {
     gap: 8px;
   }
+  body.is-chatting .chips {
+    gap: 5px;
+  }
   body.is-chatting .chip {
     padding: 5px 11px;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
+    line-height: 1.28;
   }
   .inline-cards {
     grid-template-columns: 1fr;
