@@ -432,6 +432,10 @@
         ["skill"],
         ["partner"],
         ["help center"]
+      ],
+      "forbidSubstrings": [
+        "two-tower",
+        "knn"
       ]
     },
     "tier2": {
