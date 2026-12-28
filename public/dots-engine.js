@@ -41,7 +41,7 @@
         }
       }
       chatWindowTop = 48;
-      chatWindowBottom = Math.min(H * 0.42, 360);
+      chatWindowBottom = chatWindowTop + Math.max(110, Math.min(H * 0.22, 205));
     }
 
     function resize() {
@@ -1454,10 +1454,11 @@
       let chatBandCenterPx = cy;
       let cameoScale = 0.46;
       let cameoCenterY = -0.14;
+      let thinkScale = 1.0;
 
       if (isChatting && objScale > 0) {
-        const bandTop = Math.max(16, chatWindowTop - 8);
-        const bandBottom = Math.max(bandTop + 90, chatWindowBottom - 10);
+        const bandTop = Math.max(12, chatWindowTop + 2);
+        const bandBottom = Math.max(bandTop + 72, chatWindowBottom - 8);
         const bandH = bandBottom - bandTop;
         chatBandCenterPx = (bandTop + bandBottom) * 0.5;
 
@@ -1466,29 +1467,59 @@
         const localSpan = localMax - localMin;
         const localMid = (localMin + localMax) * 0.5;
 
-        const fitScale = (bandH * 0.90) / (localSpan * objScale * proj0);
-        const maxChatScale = (charStyle === 'reindeer') ? 0.34 : 0.38;
-        const minChatScale = (charStyle === 'reindeer') ? 0.16 : 0.18;
+        const fitScale = (bandH * 0.86) / (localSpan * objScale * proj0);
+        const maxChatScale = (charStyle === 'reindeer') ? 0.32 : 0.36;
+        const minChatScale = (charStyle === 'reindeer') ? 0.10 : 0.12;
         charScale = Math.max(minChatScale, Math.min(maxChatScale, fitScale));
 
         charCenterY = (chatBandCenterPx - cy) / (objScale * proj0) - localMid * charScale;
 
-        // Perspective guard: ensure worst-case chin dot (including bobbing & back-hemisphere foreshortening)
-        // stays strictly above bandBottom so .messages never overlaps the character face.
+        // Perspective guard: account for 3D foreshortening when the character sits high above
+        // screen center (y < 0). Tilting toward the composer brings ears/antlers closer (+z,
+        // projecting higher) and pushes the chin/back further (+depth, projecting lower), so
+        // keep worst-case top and bottom dots strictly within [bandTop, bandBottom].
+        const maxUpBob = 0.030;
         const maxDownBob = 0.035;
-        const yChinWorld = localMax * charScale + charCenterY + maxDownBob;
-        const projChin = yChinWorld < 0
-          ? (2.05 / (2.45 + 0.65 * charScale))
-          : (2.05 / (2.45 - 0.65 * charScale));
-        const worstBottomPx = cy + yChinWorld * objScale * projChin;
-        if (worstBottomPx > bandBottom) {
-          charCenterY += (bandBottom - worstBottomPx) / (objScale * projChin);
+        const computeVerticalBounds = (scale, centerY) => {
+          const yTop = localMin * scale + centerY - maxUpBob;
+          const projTop = yTop < 0
+            ? (2.05 / (2.45 - 0.60 * scale))
+            : (2.05 / (2.45 + 0.60 * scale));
+          const yBot = localMax * scale + centerY + maxDownBob;
+          const projBot = yBot < 0
+            ? (2.05 / (2.45 + 0.65 * scale))
+            : (2.05 / (2.45 - 0.65 * scale));
+          return {
+            topPx: cy + yTop * objScale * projTop,
+            botPx: cy + yBot * objScale * projBot,
+            projTop,
+            projBot
+          };
+        };
+
+        let bounds = computeVerticalBounds(charScale, charCenterY);
+        const projSpan = bounds.botPx - bounds.topPx;
+        if (projSpan > bandH && projSpan > 0) {
+          charScale = Math.max(minChatScale, charScale * (bandH / projSpan) * 0.96);
+          charCenterY = (chatBandCenterPx - cy) / (objScale * proj0) - localMid * charScale;
+          bounds = computeVerticalBounds(charScale, charCenterY);
+        }
+
+        if (bounds.botPx > bandBottom) {
+          charCenterY += (bandBottom - bounds.botPx) / (objScale * bounds.projBot);
+          bounds = computeVerticalBounds(charScale, charCenterY);
+        }
+        if (bounds.topPx < bandTop) {
+          charCenterY += (bandTop - bounds.topPx) / (objScale * bounds.projTop);
         }
 
         // Fit 3D cameo strictly inside the same .dot-window band so it never overlaps .messages
-        const fitCameo = (bandH * 0.82) / (2.06 * objScale * proj0);
-        cameoScale = Math.max(0.18, Math.min(0.40, fitCameo));
+        const fitCameo = (bandH * 0.80) / (2.06 * objScale * proj0);
+        cameoScale = Math.max(0.11, Math.min(0.36, fitCameo));
         cameoCenterY = (chatBandCenterPx - cy) / (objScale * proj0);
+
+        // Scale orbiting thinking sculptures smoothly to match the compact chat band
+        thinkScale = Math.max(0.56, Math.min(0.88, (bandH * 0.80) / (0.86 * objScale * proj0)));
       }
 
       // Compensate for the camera viewing the sphere from below when charCenterY < 0.
@@ -1654,12 +1685,12 @@
 
       let sphereCenters = null, spherePulses = null;
       if (thinkMode === 'gemini3') {
-        const breatheR = 0.44 + Math.sin(t * 4.8) * 0.085;
+        const breatheR = (0.44 + Math.sin(t * 4.8) * 0.085) * thinkScale;
         sphereCenters = [0, 1, 2].map((bId) => {
           const ang = t * 4.6 + Math.sin(t * 4.6) * 0.24 + bId * ((Math.PI * 2) / 3);
           return {
             x: Math.cos(ang) * breatheR,
-            y: Math.sin(ang) * breatheR * 0.34 - 0.10,
+            y: Math.sin(ang) * breatheR * 0.34 - 0.10 * thinkScale,
             z: Math.sin(ang) * breatheR * 0.86
           };
         });
@@ -1667,7 +1698,11 @@
           Math.pow(0.5 + 0.5 * Math.sin(t * 7.2 - bId * ((Math.PI * 2) / 3)), 2)
         );
       } else if (thinkMode === 'threebody') {
-        sphereCenters = [threeBodyPos(0, t), threeBodyPos(1, t), threeBodyPos(2, t)];
+        sphereCenters = [threeBodyPos(0, t), threeBodyPos(1, t), threeBodyPos(2, t)].map((c) => ({
+          x: c.x * thinkScale,
+          y: c.y * thinkScale,
+          z: c.z * thinkScale
+        }));
         spherePulses = sphereCenters.map((c) =>
           0.28 + Math.exp(-(c.x * c.x + c.y * c.y) * 2.4) * 0.65
         );
@@ -1690,7 +1725,7 @@
       }
 
       const thinkCenterY = isChatting
-        ? Math.max(-1.15, Math.min(-0.32, ((chatBandCenterPx - cy) / Math.max(1, objScale * proj0)) * 0.72))
+        ? Math.max(-1.65, Math.min(-0.36, ((chatBandCenterPx - cy) / Math.max(1, objScale * proj0)) * 0.94))
         : -0.18;
 
       for (let i = 0; i < TOTAL; i++) {
@@ -1924,7 +1959,7 @@
             const bId = p.bodyId;
             const cPos = sphereCenters[bId];
             const pulse = spherePulses[bId];
-            const sphereR = thinkMode === 'gemini3' ? (0.150 + pulse * 0.014) : 0.152;
+            const sphereR = (thinkMode === 'gemini3' ? (0.150 + pulse * 0.014) : 0.152) * thinkScale;
 
             if (p.isMiniSurface) {
               const spA = t * (thinkMode === 'gemini3' ? (0.40 + bId * 0.06) : (0.42 - bId * 0.06));

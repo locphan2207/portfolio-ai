@@ -1434,44 +1434,64 @@ interface DotsEngineTestHarness {
     setTyping(opts: { typing: boolean; progress?: number; emotion?: string; bounce?: boolean }): void;
     startThinking(): { thinkMode: string; thinkLabel: string };
     stopThinking(emotion?: string): void;
+    enterChatMode(emotion?: string): void;
     triggerError(): void;
     resetToIdle(): void;
   };
   canvas: FakeElement;
   stepFrames(count: number, dtMs?: number): void;
+  getLastFrameDotBounds(): { count: number; minY: number; maxY: number; minX: number; maxX: number };
 }
 
 function createDotsEngineHarness(opts: {
   initialCharacter: 'cat' | 'reindeer';
   reduceMotion?: boolean;
+  width?: number;
+  height?: number;
+  dotWindowRect?: { top: number; bottom: number; height: number };
 }): DotsEngineTestHarness {
   const dotsSource = fs.readFileSync(path.resolve(process.cwd(), 'public', 'dots-engine.js'), 'utf8');
+  const width = opts.width ?? 1440;
+  const height = opts.height ?? 900;
+  const rect = opts.dotWindowRect ?? { top: 48, bottom: 246, height: 198 };
   let nowMs = 1000;
   const rafQueue: Array<(t: number) => void> = [];
+  let lastFrame = { count: 0, minY: Infinity, maxY: -Infinity, minX: Infinity, maxX: -Infinity };
+
   const canvas = new FakeElement('canvas', 'dotCanvas') as FakeElement & {
     width: number;
     height: number;
     getContext(kind: string): unknown;
   };
-  canvas.width = 1440;
-  canvas.height = 900;
+  canvas.width = width;
+  canvas.height = height;
   canvas.getContext = () => ({
     fillStyle: '#030407',
     setTransform() {},
-    fillRect() {},
+    fillRect(x: number, y: number, w: number, h: number) {
+      if (x === 0 && y === 0 && w === width && h === height) {
+        lastFrame = { count: 0, minY: Infinity, maxY: -Infinity, minX: Infinity, maxX: -Infinity };
+        return;
+      }
+      lastFrame.count += 1;
+      if (y < lastFrame.minY) lastFrame.minY = y;
+      if (y + h > lastFrame.maxY) lastFrame.maxY = y + h;
+      if (x < lastFrame.minX) lastFrame.minX = x;
+      if (x + w > lastFrame.maxX) lastFrame.maxX = x + w;
+    },
   });
 
   const dotWindow = new FakeElement('div') as FakeElement & {
     getBoundingClientRect(): { top: number; bottom: number; height: number };
   };
-  dotWindow.getBoundingClientRect = () => ({ top: 48, bottom: 360, height: 312 });
+  dotWindow.getBoundingClientRect = () => rect;
 
   const win: Record<string, unknown> = {
-    innerWidth: 1440,
-    innerHeight: 900,
+    innerWidth: width,
+    innerHeight: height,
     devicePixelRatio: 1,
     matchMedia: (query: string) => ({
-      matches: query.includes('prefers-reduced-motion') ? Boolean(opts.reduceMotion) : true,
+      matches: query.includes('prefers-reduced-motion') ? Boolean(opts.reduceMotion) : width > 680,
     }),
     addEventListener() {},
     requestAnimationFrame: (cb: (t: number) => void) => {
@@ -1514,7 +1534,12 @@ function createDotsEngineHarness(opts: {
     }
   };
 
-  return { engine, canvas, stepFrames };
+  return {
+    engine,
+    canvas,
+    stepFrames,
+    getLastFrameDotBounds: () => ({ ...lastFrame }),
+  };
 }
 
 test('dots-engine supports Cat pet & Reindeer boop via pointer hit-testing with 6,600-dot conservation and clean yield', () => {
@@ -2202,6 +2227,73 @@ test('proactive turn-cap UX stays hidden on turns 1-8, warns on turns 9-11, and 
   assert.equal(harness.turnHint.hidden, true);
   assert.equal(harness.starterChipsEl.dataset.mode, 'starter');
 });
+
+test('dots-engine fits both Cute Cat and Reindeer cleanly inside compact chatting .dot-window across viewports with 6,600-dot conservation', () => {
+  const viewports = [
+    { name: 'desktop-1440x900', width: 1440, height: 900, dotWindowRect: { top: 48, bottom: 246, height: 198 } },
+    { name: 'mobile-390x844', width: 390, height: 844, dotWindowRect: { top: 42, bottom: 211, height: 169 } },
+    { name: 'short-1280x600', width: 1280, height: 600, dotWindowRect: { top: 48, bottom: 168, height: 120 } },
+  ];
+
+  for (const vp of viewports) {
+    for (const character of ['cat', 'reindeer'] as const) {
+      const h = createDotsEngineHarness({
+        initialCharacter: character,
+        width: vp.width,
+        height: vp.height,
+        dotWindowRect: vp.dotWindowRect,
+      });
+
+      // Settle in idle/pre-chat first and record idle radius
+      h.stepFrames(22);
+      const idleBounds = h.engine.getCharBounds();
+      assert.equal(idleBounds.valid, true, `${vp.name}/${character}: idle bounds valid`);
+      assert.equal(h.engine.getSnapshot().dotCount, 6600);
+
+      // Enter compact chat mode and settle smoothly
+      h.engine.enterChatMode('idle');
+      h.stepFrames(32);
+
+      const snap = h.engine.getSnapshot();
+      assert.equal(snap.isChatting, true);
+      assert.equal(snap.dotCount, 6600);
+
+      const chatBounds = h.engine.getCharBounds();
+      assert.equal(chatBounds.valid, true, `${vp.name}/${character}: chat bounds valid`);
+      assert.ok(
+        chatBounds.radiusPx < idleBounds.radiusPx,
+        `${vp.name}/${character}: chat radius (${chatBounds.radiusPx.toFixed(1)}) should be smaller than idle (${idleBounds.radiusPx.toFixed(1)})`,
+      );
+      assert.ok(
+        chatBounds.centerY > vp.dotWindowRect.top && chatBounds.centerY < vp.dotWindowRect.bottom,
+        `${vp.name}/${character}: centerY (${chatBounds.centerY.toFixed(1)}) should lie inside .dot-window [${vp.dotWindowRect.top}, ${vp.dotWindowRect.bottom}]`,
+      );
+
+      // Verify actual rendered dot bounding box stays inside .dot-window without topbar clipping or .messages overlap
+      const frame = h.getLastFrameDotBounds();
+      assert.ok(frame.count > 4000 && frame.count <= 6600, `${vp.name}/${character}: rendered dot count ${frame.count}`);
+      assert.ok(
+        frame.minY >= vp.dotWindowRect.top - 2,
+        `${vp.name}/${character}: top dot (${frame.minY.toFixed(1)}) clipped above .dot-window top (${vp.dotWindowRect.top})`,
+      );
+      assert.ok(
+        frame.maxY <= vp.dotWindowRect.bottom,
+        `${vp.name}/${character}: bottom dot (${frame.maxY.toFixed(1)}) overlapped below .dot-window bottom (${vp.dotWindowRect.bottom})`,
+      );
+
+      // Verify companion pet / boop hit-testing still works in compact chat mode
+      if (character === 'cat') {
+        h.canvas.dispatch('pointermove', { clientX: chatBounds.centerX - 18, clientY: chatBounds.centerY - 12 });
+        h.canvas.dispatch('pointermove', { clientX: chatBounds.centerX + 18, clientY: chatBounds.centerY - 12 });
+        assert.equal(h.engine.getSnapshot().petting, true, `${vp.name}/cat: pet hit-testing works in compact chat`);
+      } else {
+        h.canvas.dispatch('pointerdown', { clientX: chatBounds.noseX, clientY: chatBounds.noseY });
+        assert.equal(h.engine.getSnapshot().booping, true, `${vp.name}/reindeer: boop hit-testing works in compact chat`);
+      }
+    }
+  }
+});
+
 
 
 
