@@ -25,6 +25,7 @@ export const CHAT_VISUALS = [
   'career-timeline',
   'agentic-system',
   'ml-serving',
+  'aurelian-architecture',
   'meridian-architecture',
   'kanji-card-architecture',
   'meta-architecture',
@@ -247,7 +248,7 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
       ? (data.visual as ChatVisual)
       : null;
   const cleanCards: ChatCard[] = data.cards
-    .slice(0, 3)
+    .slice(0, 4)
     .map((card) => ({
       kicker: card.kicker.trim().slice(0, 40),
       title: card.title.trim().slice(0, 80),

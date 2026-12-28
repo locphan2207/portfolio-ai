@@ -160,6 +160,7 @@ function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 test('sanitizeCardUrl only allows verified profile URLs including loc-phan.com', () => {
   assert.equal(sanitizeCardUrl('https://loc-phan.com'), 'https://loc-phan.com/');
   assert.equal(sanitizeCardUrl('https://www.loc-phan.com'), 'https://www.loc-phan.com/');
+  assert.equal(sanitizeCardUrl('https://aurelian.cloud.run'), 'https://aurelian.cloud.run/');
   assert.equal(sanitizeCardUrl('https://meridianstock.app'), 'https://meridianstock.app/');
   assert.equal(sanitizeCardUrl('https://kanjicard.app'), 'https://kanjicard.app/');
   assert.equal(
@@ -171,6 +172,7 @@ test('sanitizeCardUrl only allows verified profile URLs including loc-phan.com',
   assert.equal(sanitizeCardUrl('https://evil-loc-phan.com'), null);
   assert.equal(sanitizeCardUrl('javascript:alert(1)'), null);
   assert.equal(sanitizeCardUrl('http://meridianstock.app'), null);
+  assert.equal(sanitizeCardUrl('http://aurelian.cloud.run'), null);
 });
 
 test('sanitizeFollowUps strips control chars, clamps length, deduplicates, and limits to 3 items', () => {
@@ -191,12 +193,13 @@ test('sanitizeFollowUps strips control chars, clamps length, deduplicates, and l
   assert.deepEqual(sanitizeFollowUps(null), []);
 });
 
-test('sanitizeModelOutput validates all 7 visuals, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
+test('sanitizeModelOutput validates all 8 visuals, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
   for (const visual of [
     'google-system',
     'career-timeline',
     'agentic-system',
     'ml-serving',
+    'aurelian-architecture',
     'meridian-architecture',
     'kanji-card-architecture',
     'meta-architecture',

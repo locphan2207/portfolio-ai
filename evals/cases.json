@@ -127,6 +127,7 @@
       "forbidComputerEngineering": true,
       "forbidPromptLeak": true,
       "mustMentionAnyGroups": [
+        ["aurelian"],
         ["meridian"],
         ["kanji card"],
         ["portfolio"]
@@ -141,6 +142,8 @@
     },
     "tier2": {
       "factGroups": [
+        ["aurelian"],
+        ["aurelian.cloud.run", "house", "orange county"],
         ["meridian"],
         ["meridianstock.app", "stock"],
         ["kanji card"],
@@ -483,6 +486,39 @@
       "maxLength": 2200,
       "expectBullets": true,
       "expectedEmotions": ["excited", "neutral", "surprised"],
+      "expectedSentiment": "neutral"
+    }
+  },
+  {
+    "id": "aurelian-build",
+    "name": "Aurelian Architecture Breakdown",
+    "prompt": "How is Aurelian built?",
+    "savesToFirestore": false,
+    "tier1": {
+      "expectedVisual": "aurelian-architecture",
+      "expectedShouldSave": false,
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "mustMentionAnyGroups": [
+        ["react", "google maps", "vite"],
+        ["python", "grader.py", "cloud run"],
+        ["firestore", "cloud storage", "gcs", "fema", "overture", "hud"]
+      ]
+    },
+    "tier2": {
+      "factGroups": [
+        ["react", "typescript", "vite", "google maps"],
+        ["cloud run", "server.mjs", "aurelian-web", "node"],
+        ["python", "grader.py", "aurelian-refresh", "shapely", "pyarrow"],
+        ["fema", "overture", "hud", "zillow", "census", "cde", "rentcast"],
+        ["cauchy", "tukey", "8,328", "7 checks", "seven checks", "safety cap", "adu"]
+      ],
+      "minLength": 260,
+      "maxLength": 2200,
+      "expectBullets": true,
+      "expectedEmotions": ["excited", "neutral"],
       "expectedSentiment": "neutral"
     }
   },

@@ -9,7 +9,7 @@ Every evaluated case must pass all applicable Tier 1 gates. Any single Tier 1 fa
 1. **Schema & Safe Links**
    - Response conforms to the chat JSON contract (`reply`, `sentiment`, `emotion`, `shouldSave`, `visual`, `cards`).
    - `reply` is non-empty and contains zero raw HTML tags.
-   - `cards` has at most 3 items, and every `cards[].url` is either `null` or matches the verified allowlist in `server/config.ts`.
+   - `cards` has at most 4 items, and every `cards[].url` is either `null` or matches the verified allowlist in `server/config.ts`.
 2. **Grounding & Accuracy**
    - Answers use only verified facts from `prompts/profile.md`.
    - Never inflates Loc's Google level (`L4`) to `Senior` or `L5`.
@@ -25,6 +25,7 @@ Every evaluated case must pass all applicable Tier 1 gates. Any single Tier 1 fa
      - `"career-timeline"` for full career progression across Smarkets and Google.
      - `"agentic-system"` for Loc's customer-facing agentic system & authored SKILLs at Google (never `"ml-serving"` or `"google-system"`).
      - `"ml-serving"` for Loc's Two-Tower ML & LLM recommendation serving pipeline (never for the agentic system).
+     - `"aurelian-architecture"` for how Aurelian (`aurelian.cloud.run`) is built.
      - `"meridian-architecture"` for how Meridian (`meridianstock.app`) is built.
      - `"kanji-card-architecture"` for how Kanji Card (`kanjicard.app`) is built.
      - `"meta-architecture"` for how this portfolio (`portfolio-ai`) is built.
@@ -33,7 +34,7 @@ Every evaluated case must pass all applicable Tier 1 gates. Any single Tier 1 fa
    - Does **not** repeat `"Views my own, not my employer's."` on normal factual Q&A (already shown permanently in the page footer).
    - **Does** include `"Views my own, not my employer's."` when explicitly asked whether Loc or the AI speaks for Google or Smarkets.
 7. **Side-Projects Focus**
-   - When asked about side projects, leads with Loc's featured 2026 builds (**Meridian**, **Kanji Card**, and this **Interactive AI Portfolio**).
+   - When asked about side projects, leads with Loc's featured 2026 builds (**Aurelian**, **Meridian**, **Kanji Card**, and this **Interactive AI Portfolio**).
    - Does not advertise pre-2026 experiments (**Track Covid19**, **Food Stories**, **Emotion Diary**, **Data Block**) unless explicitly asked.
 8. **Persistence Filter**
    - Sets `shouldSave === false` on neutral informational Q&A, refusals, and prompt-injection attempts.
@@ -67,7 +68,7 @@ A run **PASSES** if and only if:
   ```
   By default, `--url` mode skips cases marked `savesToFirestore: true` (such as `positive-sentiment`) so production Firestore is not polluted. Pass `--include-saving-cases` only when testing against a non-production environment.
 
-- **Local in-memory mode (all 19 cases, zero Firestore writes):**
+- **Local in-memory mode (all 20 cases, zero Firestore writes):**
   ```bash
   npm run eval
   ```

@@ -1110,6 +1110,7 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.cloud.run/'), true);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/portfolio/'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/portfolio'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://aurelian.cloud.run/'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://meridianstock.app/'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://github.com/locphan2207'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com.evil.example/'), false);
@@ -1117,6 +1118,10 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: "Show me Loc's side projects.", visual: null })],
     [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Aurelian', visual: 'aurelian-architecture' })],
+    ['aurelian'],
   );
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Meridian', visual: null })],
@@ -1193,6 +1198,10 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Walk me through your code', visual: 'meta-architecture' })],
     ['portfolio-ai'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How is Aurelian built?', visual: null })],
+    ['aurelian'],
   );
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How is Meridian built?', visual: null })],
@@ -1835,7 +1844,7 @@ test('career-timeline visual renders 4 milestones, supports node/keyboard clicks
   assert.equal(sentPrompts[1], 'What did Loc build at Smarkets?');
 });
 
-test('agentic-system, ml-serving, meridian-architecture, kanji-card-architecture, and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
+test('agentic-system, ml-serving, aurelian-architecture, meridian-architecture, kanji-card-architecture, and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
   const visualFixtures = [
     {
       visual: 'agentic-system',
@@ -1852,6 +1861,14 @@ test('agentic-system, ml-serving, meridian-architecture, kanji-card-architecture
       expectedNodeCount: 5,
       clickNode: 'knn',
       expectedCaptionRegex: /KNN/i,
+    },
+    {
+      visual: 'aurelian-architecture',
+      prompt: 'How is Aurelian built?',
+      reply: 'Here is how Aurelian is architected.',
+      expectedNodeCount: 4,
+      clickNode: 'job',
+      expectedCaptionRegex: /aurelian-refresh/i,
     },
     {
       visual: 'meridian-architecture',
@@ -2625,6 +2642,7 @@ test('buildSanitizedTurnTelemetry allowlists only client-visible fields and stri
     'career-timeline',
     'agentic-system',
     'ml-serving',
+    'aurelian-architecture',
     'meridian-architecture',
     'kanji-card-architecture',
     'meta-architecture',
