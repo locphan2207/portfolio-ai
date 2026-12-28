@@ -806,15 +806,15 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
     'How is portfolio-ai built?',
   );
   assert.equal(
-    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/static/' }),
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/portfolio/' }),
     null,
   );
   assert.equal(
-    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/static' }),
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/portfolio' }),
     null,
   );
   assert.equal(
-    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://www.loc-phan.com/static/' }),
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://www.loc-phan.com/portfolio/' }),
     null,
   );
   assert.equal(
@@ -877,8 +877,8 @@ test('featured project cards render Ask how it is built without nesting button i
               {
                 kicker: 'LINK',
                 title: 'Classic Portfolio',
-                desc: 'Visit loc-phan.com/static/.',
-                url: 'https://loc-phan.com/static/',
+                desc: 'Visit loc-phan.com/portfolio/.',
+                url: 'https://loc-phan.com/portfolio/',
               },
             ],
             visual: null,
@@ -926,7 +926,7 @@ test('featured project cards render Ask how it is built without nesting button i
     (el) => el.tagName === 'A' && el.classList.contains('icard'),
   );
   assert.equal(nonProjectLinkCards.length, 1);
-  assert.equal(nonProjectLinkCards[0]?.href, 'https://loc-phan.com/static/');
+  assert.equal(nonProjectLinkCards[0]?.href, 'https://loc-phan.com/portfolio/');
 
   // Meridian card has both Ask how it's built button and external Visit site link
   const meridianCard = projectCards[0];
@@ -1216,7 +1216,7 @@ test('buildRecruiterBrief formats grounded Q&A highlights with verified links an
   assert.match(brief, /Software Engineer \(L4\)/);
   assert.equal(brief.includes('Unanswered trailing prompt'), false);
   assert.match(brief, /https:\/\/loc-phan\.com\b/);
-  assert.match(brief, /https:\/\/loc-phan\.com\/static\//);
+  assert.match(brief, /https:\/\/loc-phan\.com\/portfolio\//);
   assert.match(brief, /locphan2207@gmail\.com/);
   assert.match(brief, /https:\/\/github\.com\/locphan2207/);
   assert.match(brief, /https:\/\/linkedin\.com\/in\/tanloc-phan\//);

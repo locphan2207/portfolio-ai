@@ -54,8 +54,8 @@
         const isRootPortfolioHost =
           parsed.protocol === 'https:' &&
           (host === 'loc-phan.cloud.run' || host === 'loc-phan.com' || host === 'www.loc-phan.com');
-        const isStaticPath = /^\/static(?:\/|$)/i.test(parsed.pathname);
-        isAiPortfolioUrl = isRootPortfolioHost && !isStaticPath;
+        const isClassicPortfolioPath = /^\/portfolio(?:\/|$)/i.test(parsed.pathname);
+        isAiPortfolioUrl = isRootPortfolioHost && !isClassicPortfolioPath;
       } catch {
         isAiPortfolioUrl = false;
       }
@@ -252,7 +252,7 @@
 
   const VERIFIED_PROFILE_LINKS = [
     { label: 'Portfolio', value: 'https://loc-phan.com' },
-    { label: 'Classic portfolio', value: 'https://loc-phan.com/static/' },
+    { label: 'Classic portfolio', value: 'https://loc-phan.com/portfolio/' },
     { label: 'Email', value: OWNER_EMAIL },
     { label: 'GitHub', value: 'https://github.com/locphan2207' },
     { label: 'LinkedIn', value: 'https://linkedin.com/in/tanloc-phan/' }
