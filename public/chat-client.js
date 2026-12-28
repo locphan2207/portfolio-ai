@@ -64,7 +64,8 @@
       };
     }
     const isClassicPortfolioTitle = /\bclassic\s+portfolio\b/i.test(title);
-    const isEmployerTitle = /\b(google|smarkets)\b/i.test(title);
+    const isSmarketsTitle = /\bsmarkets\b/i.test(title);
+    const isEmployerTitle = /\bgoogle\b/i.test(title) || isSmarketsTitle;
     const isAiPortfolioTitle =
       !isClassicPortfolioTitle &&
       (/portfolio-ai|interactive ai portfolio|\bai portfolio\b/i.test(title) ||
@@ -75,6 +76,50 @@
         label: "Ask how it's built",
         prompt: 'How is portfolio-ai built?'
       };
+    }
+    if (!isClassicPortfolioTitle && !isSmarketsTitle) {
+      if (
+        /\bagentic\b/i.test(title) ||
+        /\bSKILLs\b/.test(title) ||
+        /\bskills\b.*\b(google|agent|partner|tool|help\s*center|author|system|workflow)\b|\b(google|agent|partner|tool|author|authored)\b.*\bskills\b/i.test(
+          title
+        )
+      ) {
+        return {
+          id: 'google-agentic',
+          label: "Ask how it's built",
+          prompt: "Tell me about Loc's agentic design and SKILLs work at Google."
+        };
+      }
+      if (
+        /\btwo-tower\b|\bml\b.*\b(serving|recommendation|platform|pipeline)|\brecommendation\s+(?:engine|serving)\b|\bllm\s+(?:recommendation|query\s+extraction)\b|\bknn\b/i.test(
+          title
+        )
+      ) {
+        return {
+          id: 'google-ml-serving',
+          label: "Ask how it's built",
+          prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?"
+        };
+      }
+      if (
+        /\bcase\s+management\b|\b(?:database|datastore|sql|schema)\b.*\bmigrations?\b|\bmigrations?\b.*\b(?:database|datastore|sql|schema|rpc)\b|\brpc\b.*\b(?:migrations?|access|apis?)\b|\bzero-downtime\b/i.test(
+          title
+        )
+      ) {
+        return {
+          id: 'google-db-migration',
+          label: "Ask how it's built",
+          prompt: 'How did Loc lead the database and RPC migration at Google?'
+        };
+      }
+      if (/\benterprise\s+(?:sales|support|platform|search|ai)\b|\badmin\s+api\b|\bbulk\s+import\b/i.test(title)) {
+        return {
+          id: 'google-enterprise',
+          label: "Ask how it's built",
+          prompt: "What did Loc build on Google's Enterprise Sales & Support Platform?"
+        };
+      }
     }
     return null;
   }
@@ -89,9 +134,35 @@
       answered.add('meridian');
     } else if (visual === 'kanji-card-architecture') {
       answered.add('kanji-card');
+    } else if (visual === 'agentic-system') {
+      answered.add('google-agentic');
+    } else if (visual === 'ml-serving') {
+      answered.add('google-ml-serving');
     }
     const prompt = typeof context.prompt === 'string' ? context.prompt.trim() : '';
     if (!prompt) return answered;
+    if (
+      /\bagentic\b/i.test(prompt) ||
+      /\bSKILLs\b/.test(prompt) ||
+      /\bskills\b.*\b(google|agent|partner|tool|help\s*center|author|system|workflow)\b|\b(google|agent|partner|tool|author|authored)\b.*\bskills\b/i.test(
+        prompt
+      )
+    ) {
+      answered.add('google-agentic');
+    }
+    if (/\btwo-tower\b|\bml\b.*\bserving\b|\brecommendation\s+(?:engine|serving)\b|\bknn\b/i.test(prompt)) {
+      answered.add('google-ml-serving');
+    }
+    if (
+      /\bcase\s+management\b|\b(?:database|datastore|sql|schema|rpc)\b.*\bmigrations?\b|\bmigrations?\b.*\b(?:database|datastore|sql|schema|rpc)\b/i.test(
+        prompt
+      )
+    ) {
+      answered.add('google-db-migration');
+    }
+    if (/\benterprise\s+sales\b|\benterprise\s+(?:support\s+)?platform\b/i.test(prompt)) {
+      answered.add('google-enterprise');
+    }
     const hasBuildIntent =
       /\b(how\s+(?:is|was|are|does|did)\b|built\b|build\b|architect(?:ure|ed)?\b|tech\s*stack\b|stack\b|under\s+the\s+hood\b|works?\b)/i.test(
         prompt

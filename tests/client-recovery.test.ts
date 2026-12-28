@@ -826,33 +826,96 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
     helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://loc-phan.com.evil.example/' }),
     null,
   );
-  assert.equal(
-    helpers.getFeaturedProjectAction({
-      title: 'Enterprise Sales & Support Platform',
-      url: 'https://loc-phan.com/',
-    }),
-    null,
+  assert.deepEqual(
+    {
+      ...helpers.getFeaturedProjectAction({
+        title: 'Enterprise Sales & Support Platform',
+        url: 'https://loc-phan.com/',
+      }),
+    },
+    {
+      id: 'google-enterprise',
+      label: "Ask how it's built",
+      prompt: "What did Loc build on Google's Enterprise Sales & Support Platform?",
+    },
   );
-  assert.equal(
-    helpers.getFeaturedProjectAction({
-      title: 'Customer Support Case Management',
-      url: 'https://loc-phan.com',
-    }),
-    null,
+  assert.deepEqual(
+    {
+      ...helpers.getFeaturedProjectAction({
+        title: 'Self-Service Admin API and Bulk Import',
+        url: null,
+      }),
+    },
+    {
+      id: 'google-enterprise',
+      label: "Ask how it's built",
+      prompt: "What did Loc build on Google's Enterprise Sales & Support Platform?",
+    },
   );
-  assert.equal(
-    helpers.getFeaturedProjectAction({
-      title: 'Agentic System & SKILLs',
-      url: 'https://loc-phan.com/',
-    }),
-    null,
+  assert.deepEqual(
+    {
+      ...helpers.getFeaturedProjectAction({
+        title: 'Customer Support Case Management',
+        url: 'https://loc-phan.com',
+      }),
+    },
+    {
+      id: 'google-db-migration',
+      label: "Ask how it's built",
+      prompt: 'How did Loc lead the database and RPC migration at Google?',
+    },
   );
-  assert.equal(
-    helpers.getFeaturedProjectAction({
-      title: 'Two-Tower ML & LLM Recommendation Serving',
-      url: 'https://loc-phan.com',
-    }),
-    null,
+  assert.deepEqual(
+    {
+      ...helpers.getFeaturedProjectAction({
+        title: 'Database & RPC Access Migration',
+        url: null,
+      }),
+    },
+    {
+      id: 'google-db-migration',
+      label: "Ask how it's built",
+      prompt: 'How did Loc lead the database and RPC migration at Google?',
+    },
+  );
+  assert.deepEqual(
+    {
+      ...helpers.getFeaturedProjectAction({
+        title: 'Agentic System & SKILLs',
+        url: 'https://loc-phan.com/',
+      }),
+    },
+    {
+      id: 'google-agentic',
+      label: "Ask how it's built",
+      prompt: "Tell me about Loc's agentic design and SKILLs work at Google.",
+    },
+  );
+  assert.deepEqual(
+    {
+      ...helpers.getFeaturedProjectAction({
+        title: 'Two-Tower ML & LLM Recommendation Serving',
+        url: 'https://loc-phan.com',
+      }),
+    },
+    {
+      id: 'google-ml-serving',
+      label: "Ask how it's built",
+      prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?",
+    },
+  );
+  assert.deepEqual(
+    {
+      ...helpers.getFeaturedProjectAction({
+        title: 'Real-Time ML and LLM Recommendation Engine',
+        url: null,
+      }),
+    },
+    {
+      id: 'google-ml-serving',
+      label: "Ask how it's built",
+      prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?",
+    },
   );
   assert.equal(
     helpers.getFeaturedProjectAction({
@@ -863,7 +926,28 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
   );
   assert.equal(
     helpers.getFeaturedProjectAction({
+      title: 'On-Call Reliability',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Technical Skills',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
       title: 'Smarkets Betting Exchange',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Smarkets Database Migration',
       url: 'https://loc-phan.com/',
     }),
     null,
@@ -1051,6 +1135,54 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
     [],
   );
   assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: "Tell me about Loc's tech stack and technical skills", visual: null })],
+    [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Loc at Google', visual: 'agentic-system' })],
+    ['google-agentic'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Loc at Google', visual: 'ml-serving' })],
+    ['google-ml-serving'],
+  );
+  assert.deepEqual(
+    [
+      ...helpers.getAnsweredArchitectureProjectIds({
+        prompt: "Tell me about Loc's agentic design and SKILLs work at Google.",
+        visual: null,
+      }),
+    ],
+    ['google-agentic'],
+  );
+  assert.deepEqual(
+    [
+      ...helpers.getAnsweredArchitectureProjectIds({
+        prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?",
+        visual: null,
+      }),
+    ],
+    ['google-ml-serving'],
+  );
+  assert.deepEqual(
+    [
+      ...helpers.getAnsweredArchitectureProjectIds({
+        prompt: 'How did Loc lead the database and RPC migration at Google?',
+        visual: 'google-system',
+      }),
+    ],
+    ['google-db-migration'],
+  );
+  assert.deepEqual(
+    [
+      ...helpers.getAnsweredArchitectureProjectIds({
+        prompt: "What did Loc build on Google's Enterprise Sales & Support Platform?",
+        visual: 'google-system',
+      }),
+    ],
+    ['google-enterprise'],
+  );
+  assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How is portfolio-ai built?', visual: 'meta-architecture' })],
     ['portfolio-ai'],
   );
@@ -1072,60 +1204,252 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   );
 });
 
-test('Google project highlight cards carrying self URLs render without Ask how it is built or self-links', async () => {
+test('Google project highlight cards render targeted Ask how it is built actions, omit self-links, and suppress loops once answered', async () => {
+  let turn = 0;
+  const sentPrompts: string[] = [];
+
   const harness = createClientHarness({
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        reply: 'At Google, Loc builds enterprise systems, customer-facing agentic workflows, and ML recommendation serving.',
-        emotion: 'excited',
-        visual: 'google-system',
-        cards: [
-          {
-            kicker: 'GOOGLE • ENTERPRISE',
-            title: 'Enterprise Sales & Support Platform',
-            desc: 'Distributed SQL & RPC migrations across 10+ teams.',
-            url: 'https://loc-phan.com/',
-          },
-          {
-            kicker: 'GOOGLE • CASE MGMT',
-            title: 'Customer Support Case Management',
-            desc: 'High-throughput case workflows and zero-downtime cutovers.',
-            url: 'https://loc-phan.com',
-          },
-          {
-            kicker: 'GOOGLE • APPLIED AI',
-            title: 'Agentic System & SKILLs',
-            desc: 'Customer-facing agentic workflows and authored SKILLs.',
-            url: 'https://loc-phan.com/',
-          },
-          {
-            kicker: 'GOOGLE • ML SERVING',
-            title: 'Two-Tower ML & LLM Recommendation Serving',
-            desc: 'Real-time feature fetching, KNN ranking, and A/B experiments.',
-            url: 'https://loc-phan.com',
-          },
-        ],
-        followUps: ['Tell me about the agentic system'],
-      }),
-    }),
+    fetchImpl: async (_url, init) => {
+      turn += 1;
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      sentPrompts.push(parsed.messages[parsed.messages.length - 1]?.content ?? '');
+
+      if (turn === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply:
+              'At Google, Loc builds enterprise systems, customer-facing agentic workflows, and ML recommendation serving.',
+            emotion: 'excited',
+            visual: 'google-system',
+            cards: [
+              {
+                kicker: 'GOOGLE • ENTERPRISE',
+                title: 'Enterprise Sales & Support Platform',
+                desc: 'Enterprise search UI, A/B experimentation, and Admin bulk import APIs.',
+                url: 'https://loc-phan.com/',
+              },
+              {
+                kicker: 'GOOGLE • APPLIED AI',
+                title: 'Agentic System & SKILLs',
+                desc: 'Customer-facing agentic workflows and authored SKILLs.',
+                url: 'https://loc-phan.com/',
+              },
+              {
+                kicker: 'GOOGLE • ML SERVING',
+                title: 'Two-Tower ML & LLM Recommendation Serving',
+                desc: 'Real-time feature fetching, KNN ranking, and A/B experiments.',
+                url: 'https://loc-phan.com',
+              },
+              {
+                kicker: 'GOOGLE • CASE MGMT',
+                title: 'Customer Support Case Management',
+                desc: 'Multi-year distributed SQL and typed RPC access migration across 10+ teams.',
+                url: 'https://loc-phan.com',
+              },
+              {
+                kicker: 'GOOGLE • OPERATIONS',
+                title: 'On-Call Reliability',
+                desc: '3 a.m. pager rotation, runbooks, and observability improvements.',
+                url: 'https://loc-phan.com/',
+              },
+            ],
+            followUps: ["Tell me about Loc's agentic design and SKILLs work at Google."],
+          }),
+        };
+      }
+      if (turn === 2) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here is how portfolio-ai is built with the 6,600-dot canvas and Cloud Run.',
+            emotion: 'excited',
+            visual: 'meta-architecture',
+            cards: [],
+            followUps: [],
+          }),
+        };
+      }
+      if (turn === 3) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply:
+              'Loc works on an externally customer-facing agentic system at Google, authoring SKILLs that gather partner-team tool data and help center articles.',
+            emotion: 'excited',
+            visual: 'agentic-system',
+            cards: [
+              {
+                kicker: 'GOOGLE • APPLIED AI',
+                title: 'Agentic System & SKILLs',
+                desc: 'Externally customer-facing agentic workflows reaching millions of customers.',
+                url: 'https://loc-phan.com/',
+              },
+            ],
+            followUps: ["How does Loc's Two-Tower ML and LLM recommendation serving work?"],
+          }),
+        };
+      }
+      if (turn === 4) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply:
+              'Loc built end-to-end live serving for a Two-Tower recommendation model with live multi-service feature fetching, KNN ranking, and LLM query extraction.',
+            emotion: 'excited',
+            visual: 'ml-serving',
+            cards: [
+              {
+                kicker: 'GOOGLE • ML SERVING',
+                title: 'Two-Tower ML & LLM Recommendation Serving',
+                desc: 'Live feature fetching, KNN ranking, and staged A/B rollouts.',
+                url: 'https://loc-phan.com/',
+              },
+            ],
+            followUps: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply:
+            'Loc owned a multi-year migration of core case metadata from a legacy datastore to normalized distributed SQL and typed RPC APIs across 10+ teams.',
+          emotion: 'excited',
+          visual: 'google-system',
+          cards: [
+            {
+              kicker: 'GOOGLE • CASE MGMT',
+              title: 'Database & RPC Access Migration',
+              desc: 'Zero-downtime cutovers across 10+ teams.',
+              url: 'https://loc-phan.com/',
+            },
+            {
+              kicker: 'GOOGLE • APPLIED AI',
+              title: 'Agentic System & SKILLs',
+              desc: 'Authored SKILLs for customer-facing answers.',
+              url: null,
+            },
+          ],
+          followUps: [],
+        }),
+      };
+    },
   });
 
+  // Turn 1: Broad Google overview renders targeted Ask how it's built buttons for the 4 verified Google projects,
+  // hides Visit site ↗ on self-site URLs, and keeps unrecognized Google cards as plain non-button cards.
   harness.submitPrompt('What does Loc build at Google?');
   await flushAsync(50);
 
-  const aiMsg = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[0];
-  assert.ok(aiMsg);
-  const cards = aiMsg.findAll((el) => el.classList.contains('icard'));
-  assert.equal(cards.length, 4);
-  for (const card of cards) {
+  const turn1Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[0];
+  assert.ok(turn1Assistant);
+  const turn1Cards = turn1Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn1Cards.length, 5);
+  assert.equal(turn1Assistant.findAll((el) => el.classList.contains('icard__link')).length, 0);
+
+  const expectedTargets = [
+    {
+      project: 'google-enterprise',
+      prompt: "What did Loc build on Google's Enterprise Sales & Support Platform?",
+    },
+    {
+      project: 'google-agentic',
+      prompt: "Tell me about Loc's agentic design and SKILLs work at Google.",
+    },
+    {
+      project: 'google-ml-serving',
+      prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?",
+    },
+    {
+      project: 'google-db-migration',
+      prompt: 'How did Loc lead the database and RPC migration at Google?',
+    },
+  ];
+  for (let i = 0; i < expectedTargets.length; i++) {
+    const card = turn1Cards[i];
+    const target = expectedTargets[i]!;
+    assert.ok(card);
     assert.equal(card.tagName, 'DIV');
-    assert.equal(card.classList.contains('icard--project'), false);
-    assert.equal(card.dataset.project, undefined);
-    assert.equal(card.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
-    assert.equal(card.findAll((el) => el.classList.contains('icard__link')).length, 0);
+    assert.equal(card.classList.contains('icard--project'), true);
+    assert.equal(card.dataset.project, target.project);
+    const askBtns = card.findAll((el) => el.classList.contains('icard__ask-btn'));
+    assert.equal(askBtns.length, 1);
+    assert.equal(askBtns[0]?.textContent, "Ask how it's built");
+    assert.equal(askBtns[0]?.dataset.prompt, target.prompt);
+    assert.notEqual(askBtns[0]?.dataset.prompt, 'How is portfolio-ai built?');
   }
+
+  // 5th card ("On-Call Reliability") is unrecognized -> plain card, never misclassified as portfolio-ai.
+  const unrecognizedCard = turn1Cards[4];
+  assert.ok(unrecognizedCard);
+  assert.equal(unrecognizedCard.tagName, 'DIV');
+  assert.equal(unrecognizedCard.classList.contains('icard--project'), false);
+  assert.equal(unrecognizedCard.dataset.project, undefined);
+  assert.equal(unrecognizedCard.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+  assert.equal(unrecognizedCard.findAll((el) => el.classList.contains('icard__link')).length, 0);
+
+  // Turn 2: Ask about portfolio-ai so latest answer is about Portfolio AI.
+  harness.submitPrompt('How is portfolio-ai built?');
+  await flushAsync(50);
+  assert.equal(sentPrompts[1], 'How is portfolio-ai built?');
+
+  // Turn 3: Scroll back up & click Turn 1's Agentic System & SKILLs button -> sends Google Agentic prompt,
+  // renders agentic-system visual, and suppresses the redundant Ask how it's built button on the Agentic reply card.
+  const agenticAskBtn = turn1Cards[1]?.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  agenticAskBtn?.click();
+  await flushAsync(50);
+
+  assert.equal(sentPrompts[2], "Tell me about Loc's agentic design and SKILLs work at Google.");
+  const turn3Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[2];
+  assert.ok(turn3Assistant);
+  assert.equal(turn3Assistant.findAll((el) => el.getAttribute('data-visual') === 'agentic-system').length, 1);
+  const turn3Cards = turn3Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn3Cards.length, 1);
+  assert.equal(turn3Cards[0]?.tagName, 'DIV');
+  assert.equal(turn3Cards[0]?.classList.contains('icard--project'), false);
+  assert.equal(turn3Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+  assert.equal(turn3Cards[0]?.findAll((el) => el.classList.contains('icard__link')).length, 0);
+
+  // Turn 4: Scroll back up & click Turn 1's Two-Tower ML button -> sends Two-Tower ML prompt,
+  // renders ml-serving visual, and suppresses the redundant Ask how it's built button on the ML reply card.
+  const mlAskBtn = turn1Cards[2]?.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  mlAskBtn?.click();
+  await flushAsync(50);
+
+  assert.equal(sentPrompts[3], "How does Loc's Two-Tower ML and LLM recommendation serving work?");
+  const turn4Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[3];
+  assert.ok(turn4Assistant);
+  assert.equal(turn4Assistant.findAll((el) => el.getAttribute('data-visual') === 'ml-serving').length, 1);
+  const turn4Cards = turn4Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn4Cards.length, 1);
+  assert.equal(turn4Cards[0]?.tagName, 'DIV');
+  assert.equal(turn4Cards[0]?.classList.contains('icard--project'), false);
+  assert.equal(turn4Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+  assert.equal(turn4Cards[0]?.findAll((el) => el.classList.contains('icard__link')).length, 0);
+
+  // Turn 5: Scroll back up & click Turn 1's Case Management button -> sends DB & RPC migration prompt,
+  // suppresses the redundant DB migration card button, while keeping an unrelated Agentic card interactive.
+  const dbAskBtn = turn1Cards[3]?.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  dbAskBtn?.click();
+  await flushAsync(50);
+
+  assert.equal(sentPrompts[4], 'How did Loc lead the database and RPC migration at Google?');
+  const turn5Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[4];
+  assert.ok(turn5Assistant);
+  const turn5Cards = turn5Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn5Cards.length, 2);
+  assert.equal(turn5Cards[0]?.classList.contains('icard--project'), false);
+  assert.equal(turn5Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+  assert.equal(turn5Cards[1]?.dataset.project, 'google-agentic');
+  assert.equal(turn5Cards[1]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 1);
 });
 
 test('inline project cards omit redundant Ask how it is built loops and self-referential Visit site links', async () => {
