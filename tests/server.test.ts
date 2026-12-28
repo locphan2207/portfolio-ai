@@ -1734,4 +1734,58 @@ test('Root HTML rewrites CSS/JS assets with 8-hex SHA-256 hashes, CSS/JS use no-
   }
 });
 
+test('Root page preloads self-hosted Fraunces font and styles .brand with Fraunces serif', async () => {
+  const store = new MockSessionStore();
+  const modelClient: ModelClient = {
+    configured: false,
+    async generateTurn() {
+      throw new Error('not called');
+    },
+  };
 
+  const config = makeTestConfig();
+  const app = createApp({
+    config,
+    modelClient,
+    store,
+    systemInstruction: 'Test system prompt.',
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 20, perHourLimit: 40, dailyLimit: 100 }),
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', () => resolve());
+    server.once('error', reject);
+  });
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const htmlRes = await fetch(`${baseUrl}/`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get('content-security-policy') ?? '', /font-src 'self'/);
+    const html = await htmlRes.text();
+    assert.match(
+      html,
+      /<link\s+rel="preload"\s+as="font"\s+type="font\/woff2"\s+href="\/portfolio\/assets\/fonts\/fraunces-latin\.woff2"\s+crossorigin>/,
+      'Expected / to preload /portfolio/assets/fonts/fraunces-latin.woff2 with crossorigin',
+    );
+
+    const fontRes = await fetch(`${baseUrl}/portfolio/assets/fonts/fraunces-latin.woff2`);
+    assert.equal(fontRes.status, 200);
+    assert.match(fontRes.headers.get('content-type') ?? '', /^font\/woff2\b/);
+    assert.equal(fontRes.headers.get('cache-control'), 'public, max-age=3600');
+    const fontBytes = new Uint8Array(await fontRes.arrayBuffer());
+    assert.ok(fontBytes.byteLength > 10_000, 'Expected non-empty Fraunces woff2 font file');
+
+    const cssRes = await fetch(`${baseUrl}/styles.css`);
+    assert.equal(cssRes.status, 200);
+    const css = await cssRes.text();
+    assert.match(css, /@font-face\s*\{[\s\S]*?font-family:\s*"Fraunces"[\s\S]*?url\("\/portfolio\/assets\/fonts\/fraunces-latin\.woff2"\)\s+format\("woff2-variations"\)/);
+    assert.match(css, /--serif:\s*"Fraunces"/);
+    assert.match(css, /\.brand\s*\{[\s\S]*?font-family:\s*var\(--serif\)[\s\S]*?font-variation-settings:\s*"SOFT"\s+0,\s*"WONK"\s+1;/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
