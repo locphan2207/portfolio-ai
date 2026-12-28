@@ -1797,3 +1797,56 @@ test('Root page preloads self-hosted Fraunces font and styles .brand with Fraunc
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Root and admin pages serve Halftone Sphere /favicon.svg and inline topbar mark', async () => {
+  const store = new MockSessionStore();
+  const modelClient: ModelClient = {
+    configured: false,
+    async generateTurn() {
+      throw new Error('not called');
+    },
+  };
+
+  const config = makeTestConfig();
+  const app = createApp({
+    config,
+    modelClient,
+    store,
+    systemInstruction: 'Test system prompt.',
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 20, perHourLimit: 40, dailyLimit: 100 }),
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', () => resolve());
+    server.once('error', reject);
+  });
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const htmlRes = await fetch(`${baseUrl}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="\/favicon\.svg">/);
+    assert.match(html, /<svg\s+class="brand__dot"[^>]*>/);
+    const circleMatches = html.match(/<circle\s+class="hs-(?:core|body)"/g) ?? [];
+    assert.equal(circleMatches.length, 33, 'Expected 33 Halftone Sphere dots in inline brand mark');
+
+    const adminRes = await fetch(`${baseUrl}/admin`);
+    assert.equal(adminRes.status, 200);
+    const adminHtml = await adminRes.text();
+    assert.match(adminHtml, /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="\/favicon\.svg">/);
+
+    const favRes = await fetch(`${baseUrl}/favicon.svg`);
+    assert.equal(favRes.status, 200);
+    assert.match(favRes.headers.get('content-type') ?? '', /^image\/svg\+xml\b/);
+    const favSvg = await favRes.text();
+    assert.match(favSvg, /<svg\b/);
+    assert.equal((favSvg.match(/<circle\b/g) ?? []).length, 33, 'Expected 33 Halftone Sphere dots in /favicon.svg');
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
