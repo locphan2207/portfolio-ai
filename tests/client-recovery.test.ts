@@ -15,11 +15,16 @@ interface ClientHelpers {
   MAX_FOLLOW_UP_CHARS: number;
   DEFAULT_CHAT_TIMEOUT_MS: number;
   OWNER_EMAIL: string;
+  isAiPortfolioSelfUrl(rawUrl: unknown): boolean;
   getFeaturedProjectAction(card: { title?: string; url?: string | null }): {
     id: string;
     label: string;
     prompt: string;
   } | null;
+  getAnsweredArchitectureProjectIds(context?: {
+    prompt?: string;
+    visual?: string | null;
+  }): Set<string>;
   detectCameoTopic(input: {
     prompt?: string;
     reply?: string;
@@ -821,6 +826,55 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
     helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://loc-phan.com.evil.example/' }),
     null,
   );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Enterprise Sales & Support Platform',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Customer Support Case Management',
+      url: 'https://loc-phan.com',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Agentic System & SKILLs',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Two-Tower ML & LLM Recommendation Serving',
+      url: 'https://loc-phan.com',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Google Cloud Portfolio',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Smarkets Betting Exchange',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Classic Portfolio',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
 
   const sanitized = helpers.sanitizeFollowUpChips([
     '  How is Meridian\nbuilt? ',
@@ -961,6 +1015,323 @@ test('featured project cards render Ask how it is built without nesting button i
     fallbackChips.map((c) => c.textContent),
     ['Google systems', 'Side projects', 'Work at Smarkets', 'Get in touch'],
   );
+});
+
+test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-site URLs and answered build prompts', () => {
+  const helpers = loadHelpersOnly();
+
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com'), true);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/'), true);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://www.loc-phan.com/'), true);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.cloud.run/'), true);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/portfolio/'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/portfolio'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://meridianstock.app/'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://github.com/locphan2207'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com.evil.example/'), false);
+
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: "Show me Loc's side projects.", visual: null })],
+    [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Meridian', visual: null })],
+    [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Meridian', visual: 'meridian-architecture' })],
+    ['meridian'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Kanji Card', visual: 'kanji-card-architecture' })],
+    ['kanji-card'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'What does Loc build at Google?', visual: 'google-system' })],
+    [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How is portfolio-ai built?', visual: 'meta-architecture' })],
+    ['portfolio-ai'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How does this AI portfolio work?', visual: null })],
+    ['portfolio-ai'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Walk me through your code', visual: 'meta-architecture' })],
+    ['portfolio-ai'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How is Meridian built?', visual: null })],
+    ['meridian'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: "Tell me about Kanji Card's architecture", visual: null })],
+    ['kanji-card'],
+  );
+});
+
+test('Google project highlight cards carrying self URLs render without Ask how it is built or self-links', async () => {
+  const harness = createClientHarness({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        reply: 'At Google, Loc builds enterprise systems, customer-facing agentic workflows, and ML recommendation serving.',
+        emotion: 'excited',
+        visual: 'google-system',
+        cards: [
+          {
+            kicker: 'GOOGLE • ENTERPRISE',
+            title: 'Enterprise Sales & Support Platform',
+            desc: 'Distributed SQL & RPC migrations across 10+ teams.',
+            url: 'https://loc-phan.com/',
+          },
+          {
+            kicker: 'GOOGLE • CASE MGMT',
+            title: 'Customer Support Case Management',
+            desc: 'High-throughput case workflows and zero-downtime cutovers.',
+            url: 'https://loc-phan.com',
+          },
+          {
+            kicker: 'GOOGLE • APPLIED AI',
+            title: 'Agentic System & SKILLs',
+            desc: 'Customer-facing agentic workflows and authored SKILLs.',
+            url: 'https://loc-phan.com/',
+          },
+          {
+            kicker: 'GOOGLE • ML SERVING',
+            title: 'Two-Tower ML & LLM Recommendation Serving',
+            desc: 'Real-time feature fetching, KNN ranking, and A/B experiments.',
+            url: 'https://loc-phan.com',
+          },
+        ],
+        followUps: ['Tell me about the agentic system'],
+      }),
+    }),
+  });
+
+  harness.submitPrompt('What does Loc build at Google?');
+  await flushAsync(50);
+
+  const aiMsg = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[0];
+  assert.ok(aiMsg);
+  const cards = aiMsg.findAll((el) => el.classList.contains('icard'));
+  assert.equal(cards.length, 4);
+  for (const card of cards) {
+    assert.equal(card.tagName, 'DIV');
+    assert.equal(card.classList.contains('icard--project'), false);
+    assert.equal(card.dataset.project, undefined);
+    assert.equal(card.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+    assert.equal(card.findAll((el) => el.classList.contains('icard__link')).length, 0);
+  }
+});
+
+test('inline project cards omit redundant Ask how it is built loops and self-referential Visit site links', async () => {
+  let turn = 0;
+  const sentPrompts: string[] = [];
+
+  const harness = createClientHarness({
+    fetchImpl: async (_url, init) => {
+      turn += 1;
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      sentPrompts.push(parsed.messages[parsed.messages.length - 1]?.content ?? '');
+
+      if (turn === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here are Loc’s featured 2026 projects.',
+            emotion: 'excited',
+            visual: null,
+            cards: [
+              {
+                kicker: 'STOCK INSIGHTS',
+                title: 'Meridian',
+                desc: 'Plain-English stock verdicts.',
+                url: 'https://meridianstock.app/',
+              },
+              {
+                kicker: 'JAPANESE FLASHCARDS',
+                title: 'Kanji Card',
+                desc: 'Tactile paper-like Japanese flashcards.',
+                url: 'https://kanjicard.app/',
+              },
+              {
+                kicker: 'INTERACTIVE PORTFOLIO',
+                title: 'Interactive AI Portfolio',
+                desc: '6,600-dot 3D companion.',
+                url: 'https://loc-phan.com/',
+              },
+            ],
+            followUps: [],
+          }),
+        };
+      }
+      if (turn === 2) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Here is how portfolio-ai is built.',
+            emotion: 'excited',
+            visual: 'meta-architecture',
+            cards: [
+              {
+                kicker: 'Portfolio Architecture',
+                title: 'Interactive AI Portfolio',
+                desc: 'Explore the live conversational portfolio combining a 3D dot engine with Vertex AI and Cloud Run.',
+                url: 'https://loc-phan.com/',
+              },
+            ],
+            followUps: ['How is Meridian built?'],
+          }),
+        };
+      }
+      if (turn === 3) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Meridian is built with SvelteKit, TypeScript, and Vite.',
+            emotion: 'excited',
+            visual: 'meridian-architecture',
+            cards: [
+              {
+                kicker: 'Featured Project',
+                title: 'Meridian',
+                desc: 'Plain-English stock verdicts.',
+                url: 'https://meridianstock.app/',
+              },
+            ],
+            followUps: [],
+          }),
+        };
+      }
+      if (turn === 4) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Kanji Card compiles 2,524 kanji into 24 on-demand static deck files.',
+            emotion: 'excited',
+            visual: 'kanji-card-architecture',
+            cards: [
+              {
+                kicker: 'Featured Project',
+                title: 'Kanji Card',
+                desc: 'Tactile paper-like Japanese flashcards.',
+                url: 'https://kanjicard.app/',
+              },
+            ],
+            followUps: [],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          reply: 'Here is how portfolio-ai is built, plus other featured projects.',
+          emotion: 'excited',
+          visual: 'meta-architecture',
+          cards: [
+            {
+              kicker: 'Portfolio Architecture',
+              title: 'Interactive AI Portfolio',
+              desc: 'Self-referential card should be omitted.',
+              url: 'https://loc-phan.com/',
+            },
+            {
+              kicker: 'Featured Project',
+              title: 'Kanji Card',
+              desc: 'Tactile paper-like Japanese flashcards.',
+              url: 'https://kanjicard.app/',
+            },
+          ],
+          followUps: [],
+        }),
+      };
+    },
+  });
+
+  // Turn 1: Side projects list keeps Ask how it's built on Meridian, Kanji Card, and Interactive AI Portfolio,
+  // but hides Visit site ↗ on Interactive AI Portfolio since https://loc-phan.com/ is the current site.
+  harness.submitPrompt("Show me Loc's side projects.");
+  await flushAsync(50);
+
+  const turn1Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[0];
+  const turn1MeridianCard = turn1Assistant?.findAll((el) => el.dataset.project === 'meridian')[0];
+  const turn1KanjiCard = turn1Assistant?.findAll((el) => el.dataset.project === 'kanji-card')[0];
+  const turn1PortfolioCard = turn1Assistant?.findAll((el) => el.dataset.project === 'portfolio-ai')[0];
+  assert.ok(turn1MeridianCard);
+  assert.ok(turn1KanjiCard);
+  assert.ok(turn1PortfolioCard);
+  assert.equal(turn1PortfolioCard.findAll((el) => el.classList.contains('icard__ask-btn')).length, 1);
+  assert.equal(turn1PortfolioCard.findAll((el) => el.classList.contains('icard__link')).length, 0);
+
+  // Turn 2: Clicking Ask how it's built on Interactive AI Portfolio submits "How is portfolio-ai built?"
+  // and omits the redundant self-referential Portfolio Architecture card completely (no infinite loop).
+  const portfolioAskBtn = turn1PortfolioCard.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  portfolioAskBtn?.click();
+  await flushAsync(50);
+
+  assert.equal(sentPrompts[1], 'How is portfolio-ai built?');
+  const turn2Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[1];
+  assert.ok(turn2Assistant);
+  assert.equal(turn2Assistant.findAll((el) => el.getAttribute('data-visual') === 'meta-architecture').length, 1);
+  assert.equal(turn2Assistant.findAll((el) => el.classList.contains('inline-cards')).length, 0);
+  assert.equal(turn2Assistant.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+
+  // Turn 3: Going back to Turn 1's Meridian card and clicking Ask how it's built submits
+  // "How is Meridian built?" (never "How is portfolio-ai built?"), and renders Meridian's card
+  // as a direct external link without a redundant Ask how it's built button.
+  const meridianAskBtn = turn1MeridianCard.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  meridianAskBtn?.click();
+  await flushAsync(50);
+
+  assert.equal(sentPrompts[2], 'How is Meridian built?');
+  const turn3Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[2];
+  assert.ok(turn3Assistant);
+  assert.equal(turn3Assistant.findAll((el) => el.getAttribute('data-visual') === 'meridian-architecture').length, 1);
+  const turn3Cards = turn3Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn3Cards.length, 1);
+  assert.equal(turn3Cards[0]?.tagName, 'A');
+  assert.equal(turn3Cards[0]?.href, 'https://meridianstock.app/');
+  assert.equal(turn3Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+
+  // Turn 4: Going back to Turn 1's Kanji Card and clicking Ask how it's built submits
+  // "How is Kanji Card built?" (never "How is portfolio-ai built?"), and renders Kanji Card
+  // as a direct external link without a redundant Ask how it's built button.
+  const kanjiAskBtn = turn1KanjiCard.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  kanjiAskBtn?.click();
+  await flushAsync(50);
+
+  assert.equal(sentPrompts[3], 'How is Kanji Card built?');
+  const turn4Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[3];
+  assert.ok(turn4Assistant);
+  assert.equal(turn4Assistant.findAll((el) => el.getAttribute('data-visual') === 'kanji-card-architecture').length, 1);
+  const turn4Cards = turn4Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn4Cards.length, 1);
+  assert.equal(turn4Cards[0]?.tagName, 'A');
+  assert.equal(turn4Cards[0]?.href, 'https://kanjicard.app/');
+  assert.equal(turn4Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+
+  // Turn 5: Asking how portfolio-ai is built still renders OTHER project cards cleanly.
+  harness.submitPrompt('How is portfolio-ai built?');
+  await flushAsync(50);
+
+  const turn5Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[4];
+  assert.ok(turn5Assistant);
+  const turn5Cards = turn5Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn5Cards.length, 1);
+  assert.equal(turn5Cards[0]?.dataset.project, 'kanji-card');
+  assert.equal(turn5Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 1);
+  assert.equal(turn5Cards[0]?.findAll((el) => el.classList.contains('icard__link')).length, 1);
 });
 
 test('clicking a dynamic follow-up chip submits it immediately and New chat resets chips to starters', async () => {
