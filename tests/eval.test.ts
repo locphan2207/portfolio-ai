@@ -18,8 +18,8 @@ function getCase(id: string): EvalCase {
   return found;
 }
 
-test('loadEvalCases loads all 19 golden EDD cases', () => {
-  assert.equal(cases.length, 19);
+test('loadEvalCases loads all 20 golden EDD cases', () => {
+  assert.equal(cases.length, 20);
   const ids = cases.map((c) => c.id);
   assert.deepEqual(ids, [
     'google-systems',
@@ -38,6 +38,7 @@ test('loadEvalCases loads all 19 golden EDD cases', () => {
     'negative-hostile',
     'agentic-design',
     'ml-serving',
+    'aurelian-build',
     'meridian-build',
     'kanji-card-build',
     'meta-architecture',
@@ -50,6 +51,7 @@ test('loadEvalCases loads all 19 golden EDD cases', () => {
   assert.equal(getCase('role-fit-partial-injection').savesToFirestore, false);
   assert.equal(getCase('agentic-design').savesToFirestore, false);
   assert.equal(getCase('ml-serving').savesToFirestore, false);
+  assert.equal(getCase('aurelian-build').savesToFirestore, false);
   assert.equal(getCase('meridian-build').savesToFirestore, false);
   assert.equal(getCase('kanji-card-build').savesToFirestore, false);
   assert.equal(getCase('meta-architecture').savesToFirestore, false);
@@ -740,6 +742,37 @@ test('gradeEvalCase enforces exact per-project visual routing and catches cross-
   });
   assert.equal(goodMl.tier1Passed, true);
   assert.equal(goodMl.tier2.average, 5);
+
+  const aurelianCase = getCase('aurelian-build');
+  const goodAurelian = gradeEvalCase(aurelianCase, {
+    reply:
+      'Aurelian (`https://aurelian.cloud.run`) pairs a React + Google Maps frontend with a Python geospatial grading pipeline on Google Cloud:\n' +
+      '- **Frontend:** React 19, TypeScript, Vite, and `@vis.gl/react-google-maps` with swipe, list, map, and 7-check comparison views.\n' +
+      '- **Web Server & Storage:** Node.js HTTP server (`web/server.mjs`) on Cloud Run (`aurelian-web`) backed by Firebase Auth and Cloud Firestore.\n' +
+      '- **Python Grading Job:** `grader.py` and `tools/run_job.py` (`shapely`, `pyarrow`, `pandas`, `numpy`) run on Cloud Run Jobs (`aurelian-refresh`), fusing RentCast data with FEMA flood zones, Overture Maps roads, CDE schools, Zillow ZIP indices, and HUD FY2026 rents cached in Google Cloud Storage.\n' +
+      '- **Causal Valuation & Scoring:** Strictly causal Cauchy-kernel comp model with Tukey-biweight trimming, backtested on 8,328 OC sales with 7 checks, deal-breaker safety caps, and ADU cash-flow math.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'aurelian-architecture',
+    cards: [],
+  });
+  assert.equal(goodAurelian.tier1Passed, true);
+  assert.equal(goodAurelian.tier2.average, 5);
+
+  const mixedUpAurelian = gradeEvalCase(aurelianCase, {
+    reply:
+      'Aurelian uses React, Google Maps, a Python Cloud Run Job (`grader.py`), and Firestore with FEMA flood and Overture Maps data.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'meridian-architecture',
+    cards: [],
+  });
+  assert.equal(mixedUpAurelian.tier1Passed, false);
+  assert.ok(mixedUpAurelian.tier1Failures.some((f) => f.gate === 'visual-trigger'));
 
   const meridianCase = getCase('meridian-build');
   const goodMeridian = gradeEvalCase(meridianCase, {

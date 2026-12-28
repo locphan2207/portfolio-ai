@@ -199,16 +199,17 @@ Response:
 - **`sentiment` enum:** `"positive" | "negative" | "neutral"` — scoped specifically to **visitor sentiment toward Loc, his work, or this portfolio** (excluding general topics or trivial 1-word greetings).
 - **`emotion` enum:** `"neutral" | "love" | "laughing" | "excited" | "surprised" | "crying" | "sleepy"` (exact match to the 6,600-dot frontend engine).
 - **`shouldSave`:** Computed **deterministically on the server** from `sentiment` + existing session state (not blindly trusted from raw model output).
-- **`visual` enum:** `"google-system" | "career-timeline" | "agentic-system" | "ml-serving" | "meridian-architecture" | "kanji-card-architecture" | "meta-architecture" | null` — routes each dedicated topic or project question to its exact inline, interactive dark-glass SVG architecture diagram inside `.msg--ai` (strictly inside scrollable `.messages`, never overlapping `.dot-window`) with clickable layer pills and keyboard-accessible SVG nodes:
+- **`visual` enum:** `"google-system" | "career-timeline" | "agentic-system" | "ml-serving" | "aurelian-architecture" | "meridian-architecture" | "kanji-card-architecture" | "meta-architecture" | null` — routes each dedicated topic or project question to its exact inline, interactive dark-glass SVG architecture diagram inside `.msg--ai` (strictly inside scrollable `.messages`, never overlapping `.dot-window`) with clickable layer pills and keyboard-accessible SVG nodes:
   - `"google-system"`: general Google work/systems overview (Front end, Datastore, Live Migration with animated dual-write fork & legacy table retirement, RPC APIs, ML serving, On-call pager).
   - `"career-timeline"`: full career progression across Smarkets (2018–2020) and continuous L4 tenure at Google (2020–present).
   - `"agentic-system"`: Google Enterprise Sales & Support Platform customer-facing agentic system & authored SKILLs (Customer Query, Agentic SKILLs, Partner-Team Tools, Help Center Articles, Synthesized Answer).
   - `"ml-serving"`: Google Two-Tower ML & LLM recommendation serving pipeline (Unstructured Query, LLM Query Extraction & Semantic Search, Two-Tower Embeddings & Live Feature Fetching, KNN Ranking, Staged Rollouts/Telemetry/A/B).
+  - `"aurelian-architecture"`: Aurelian (`aurelian.cloud.run`) architecture (React 19 + Google Maps UI, Node.js Cloud Run web server & Firestore/Auth, Cloud Run Job Python grading pipeline, cached public geospatial/market feeds in GCS).
   - `"meridian-architecture"`: Meridian (`meridianstock.app`) architecture (SvelteKit SPA & hand-rolled SVG UI, thin public-data API routes, pure Signal Read domain logic, optional Identity Platform & Cloud Firestore accounts).
   - `"kanji-card-architecture"`: Kanji Card (`kanjicard.app`) architecture (Open Datasets, offline deterministic Python pipeline, 24 on-demand JS deck files, zero-build vanilla JS & CSS 3D static web app).
   - `"meta-architecture"`: `portfolio-ai` self-referential architecture (6,600-dot 3D canvas, Cloud Run API & guardrails, Firestore & Auth `/admin`, 2-tier EDD quality gate).
   - `null`: general side-projects lists, Smarkets-only questions, role-fit / JD assessments, recruiter screens, tech stack, resume/contact, greetings, feedback, and refusals.
-- **`cards`:** `0–3` items validated against the verified URL allowlist.
+- **`cards`:** `0–4` items validated against the verified URL allowlist.
 - **Internal `summary`:** Generated in the same Vertex AI JSON call (not needed in browser UI) so saved Firestore documents carry a crisp 1-sentence summary without an extra model call.
 
 #### Owner Admin Endpoints (Firebase Auth Protected)

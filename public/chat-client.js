@@ -49,6 +49,13 @@
     const title = typeof card.title === 'string' ? card.title.trim() : '';
     const url = typeof card.url === 'string' ? card.url.trim().toLowerCase() : '';
 
+    if (url.startsWith('https://aurelian.cloud.run') || /\baurelian\b/i.test(title)) {
+      return {
+        id: 'aurelian',
+        label: "Ask how it's built",
+        prompt: 'How is Aurelian built?'
+      };
+    }
     if (url.startsWith('https://meridianstock.app') || /\bmeridian\b/i.test(title)) {
       return {
         id: 'meridian',
@@ -85,6 +92,8 @@
     const visual = typeof context.visual === 'string' ? context.visual.trim().toLowerCase() : '';
     if (visual === 'meta-architecture') {
       answered.add('portfolio-ai');
+    } else if (visual === 'aurelian-architecture') {
+      answered.add('aurelian');
     } else if (visual === 'meridian-architecture') {
       answered.add('meridian');
     } else if (visual === 'kanji-card-architecture') {
@@ -97,6 +106,9 @@
         prompt
       );
     if (!hasBuildIntent) return answered;
+    if (/\baurelian\b/i.test(prompt)) {
+      answered.add('aurelian');
+    }
     if (/\bmeridian\b|\bmeridianstock\b/i.test(prompt)) {
       answered.add('meridian');
     }
@@ -487,6 +499,7 @@
     'career-timeline',
     'agentic-system',
     'ml-serving',
+    'aurelian-architecture',
     'meridian-architecture',
     'kanji-card-architecture',
     'meta-architecture'
@@ -1824,6 +1837,72 @@
     ]
   };
 
+  const AURELIAN_ARCH_SPEC = {
+    visualId: 'aurelian-architecture',
+    extraClass: 'sysmap--stacked sysmap--aurelian',
+    kicker: 'AURELIAN · ARCHITECTURE',
+    meta: 'aurelian.cloud.run',
+    tablistLabel: 'Aurelian architecture layers',
+    svgAriaLabel:
+      'Interactive architecture diagram of Aurelian: a React 19 and Google Maps web app connects to a Node.js server on Cloud Run backed by Firebase Auth and Cloud Firestore, populated by a Python Cloud Run Job grading pipeline that fuses RentCast listings and sold comps with cached public geospatial and market feeds in Google Cloud Storage.',
+    viewBox: '0 0 660 236',
+    layers: [
+      {
+        id: 'all',
+        label: 'All',
+        nodes: ['web', 'server', 'job', 'data'],
+        edges: ['web-server', 'job-server', 'data-job', 'data-server'],
+        title: 'How Aurelian is built.',
+        desc: 'Click any layer to inspect the React 19 + Google Maps frontend, Node.js Cloud Run web server & Firestore rules, Python Cloud Run Job grading pipeline, and cached public geospatial/market feeds.'
+      },
+      {
+        id: 'web',
+        label: '01 React + Maps',
+        nodes: ['web'],
+        edges: ['web-server'],
+        title: 'React 19, TypeScript & Google Maps UI.',
+        desc: 'Built with React 19, TypeScript, Vite, and @vis.gl/react-google-maps — offering swipe, list, interactive map, 7 self-explaining check cards, safety-cap banners, rate toggle, and side-by-side comparison.'
+      },
+      {
+        id: 'server',
+        label: '02 Cloud Run Web',
+        nodes: ['web', 'server'],
+        edges: ['web-server', 'job-server', 'data-server'],
+        title: 'Node.js Server, Firestore & Auth (aurelian-web).',
+        desc: 'web/server.mjs on Google Cloud Run serves the SPA, map overlays, Places autocomplete, and auth-protected refresh triggers — backed by Firebase Auth (Google Sign-In) and Cloud Firestore (public read-only grades/listings, backend-only sold_comps, owner-only saved/skipped).'
+      },
+      {
+        id: 'job',
+        label: '03 Python Grader',
+        nodes: ['job', 'data'],
+        edges: ['data-job', 'job-server'],
+        mig: true,
+        title: 'Causal Comp Model & 7-Check Pipeline (aurelian-refresh).',
+        desc: 'Python Cloud Run Job (grader.py, tools/run_job.py with shapely, pyarrow, pandas, numpy) runs a strictly causal Cauchy-kernel comp model with Tukey-biweight trimming — backtested on 8,328 OC sales (~8.9% median miss) and grading 2,600+ active listings across 47 cities.'
+      },
+      {
+        id: 'data',
+        label: '04 Public Data',
+        nodes: ['data', 'job'],
+        edges: ['data-job', 'data-server'],
+        title: 'Cached Geospatial & Market Feeds (GCS).',
+        desc: 'Fuses RentCast listings and sold comps with cached public datasets in Google Cloud Storage: Zillow ZIP indices, FEMA flood zones, CA quake/tsunami/oil-well maps, Overture Maps roads & footprints, Census tracts, CDE school ratings, Freddie Mac rates, and HUD FY2026 SAFMR rents.'
+      }
+    ],
+    edges: [
+      { id: 'web-server', d: 'M284 60 H376', label: 'API + Auth', lx: 330, ly: 50, anchor: 'middle' },
+      { id: 'job-server', d: 'M509 146 V96', label: 'Firestore grades', lx: 517, ly: 125 },
+      { id: 'data-job', d: 'M284 182 H376', label: 'spatial fusion', lx: 330, ly: 172, anchor: 'middle' },
+      { id: 'data-server', d: 'M284 162 C332 132 354 102 376 80', dash: true, label: 'map overlays', lx: 326, ly: 112, anchor: 'end' }
+    ],
+    nodes: [
+      { id: 'web', x: 18, y: 24, w: 266, h: 72, tag: '01 FRONTEND', label: 'React 19 & Google Maps', sub: 'Swipe · map · 7-check compare', layerId: 'web' },
+      { id: 'server', x: 376, y: 24, w: 266, h: 72, tag: '02 CLOUD RUN WEB', label: 'Node.js Server & Firestore', sub: 'aurelian-web · Firebase Auth', layerId: 'server' },
+      { id: 'data', x: 18, y: 146, w: 266, h: 72, tag: '04 PUBLIC DATA + GCS', label: 'Geospatial & Market Feeds', sub: 'FEMA · Overture · HUD · CDE', layerId: 'data' },
+      { id: 'job', x: 376, y: 146, w: 266, h: 72, tag: '03 PYTHON GRADER', label: 'Causal Comp & 7-Check Job', sub: 'aurelian-refresh · 8,328 backtest', layerId: 'job' }
+    ]
+  };
+
   const MERIDIAN_ARCH_SPEC = {
     visualId: 'meridian-architecture',
     extraClass: 'sysmap--stacked sysmap--meridian',
@@ -2370,6 +2449,9 @@
     }
     if (visual === 'ml-serving') {
       return renderInteractiveDiagram(ML_SERVING_SPEC);
+    }
+    if (visual === 'aurelian-architecture') {
+      return renderInteractiveDiagram(AURELIAN_ARCH_SPEC);
     }
     if (visual === 'meridian-architecture') {
       return renderInteractiveDiagram(MERIDIAN_ARCH_SPEC);
