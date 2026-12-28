@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Fraunces";
+  src: url("/portfolio/assets/fonts/fraunces-latin.woff2") format("woff2-variations");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 :root {
   --bg: #030407;
@@ -14,6 +22,7 @@
   --rose: #ff6b93;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --serif: "Fraunces", ui-serif, Georgia, "Times New Roman", serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --chat-max-width: 980px;
 }
@@ -77,22 +86,34 @@ body.is-thinking .read-scrim { opacity: 0.42; }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 20px 8px;
+  padding: 14px 22px 8px;
   pointer-events: none;
 }
 .brand, .top-actions { pointer-events: auto; }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  font-size: 0.88rem;
-  font-weight: 550;
-  letter-spacing: -0.01em;
+  gap: 11px;
+  font-family: var(--serif);
+  font-variation-settings: "SOFT" 0, "WONK" 1;
+  font-size: clamp(1.45rem, 1.25rem + 0.55vw, 1.75rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  text-shadow:
+    0 2px 14px rgba(3, 4, 7, 0.92),
+    0 0 26px rgba(104, 168, 255, 0.34);
+  white-space: nowrap;
 }
 .brand__dot {
-  width: 7px; height: 7px; border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 12px rgba(104, 168, 255, 0.9);
+  box-shadow: 0 0 16px rgba(104, 168, 255, 0.95), 0 0 5px rgba(190, 220, 255, 0.72);
+  transform: translateY(1px);
   transition: background 300ms ease, box-shadow 300ms ease;
 }
 body.is-thinking .brand__dot { background: var(--mint); box-shadow: 0 0 14px var(--mint); }
@@ -901,6 +922,50 @@ a.icard:hover,
   fill: var(--mint);
   stroke: #d7fff4;
 }
+.sysmap .t-year {
+  fill: #647189;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  transition: fill 280ms var(--ease);
+}
+.sysmap .node.on .t-year { fill: #a7c4ef; }
+.sysmap.mig .node.on .t-year { fill: #9ef0da; }
+.sysmap .g-box {
+  fill: rgba(104, 168, 255, 0.03);
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 1.1;
+  stroke-dasharray: 4 3;
+  transition: stroke 320ms var(--ease), fill 320ms var(--ease);
+}
+.sysmap .sysmap-group.on .g-box {
+  fill: rgba(104, 168, 255, 0.055);
+  stroke: rgba(104, 168, 255, 0.44);
+  stroke-dasharray: none;
+}
+.sysmap.mig .sysmap-group.on .g-box {
+  fill: rgba(86, 227, 190, 0.05);
+  stroke: rgba(86, 227, 190, 0.46);
+}
+.sysmap .g-title {
+  fill: #7f8da6;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  transition: fill 320ms var(--ease);
+}
+.sysmap .sysmap-group.on .g-title { fill: #b7d6ff; }
+.sysmap.mig .sysmap-group.on .g-title { fill: #9ef0da; }
+.sysmap .g-section {
+  fill: #647189;
+  font-family: var(--mono);
+  font-size: 8.6px;
+  letter-spacing: 0.1em;
+  transition: fill 320ms var(--ease);
+}
+.sysmap .sysmap-group.on .g-section { fill: #8fa6c9; }
+.sysmap.mig .sysmap-group.on .g-section { fill: #7fdac1; }
 
 /* ── Composer ── */
 .composer-zone {
@@ -1403,8 +1468,17 @@ body.is-chatting .chips {
   }
   .brand {
     white-space: nowrap;
-    font-size: 0.82rem;
-    gap: 7px;
+    font-size: 1.35rem;
+    gap: 8px;
+  }
+  .brand__dot {
+    width: 8px;
+    height: 8px;
+    transform: translateY(0.5px);
+  }
+  body.is-chatting .brand {
+    font-size: 1.24rem;
+    gap: 8px;
   }
   .top-actions {
     gap: 5px;
@@ -1493,11 +1567,23 @@ body.is-chatting .chips {
   .sysmap--stacked .n-label { font-size: 14.5px; }
   .sysmap--stacked .n-sub { font-size: 11px; }
   .sysmap .n-tag { display: none; }
+  .sysmap .node--banner .n-label,
+  .sysmap .node--banner .n-sub { transform: translateY(-6px); }
   .sysmap .t-label { font-size: 13.5px; }
   .sysmap .retire-note { font-size: 12px; }
   .sysmap .e-label { display: none; }
   .sysmap .n-label tspan.base { display: none; }
   .sysmap .n-label tspan.alt { display: inline; }
+}
+@media (max-width: 380px) {
+  body.is-chatting .brand {
+    font-size: 1.12rem;
+    gap: 7px;
+  }
+  body.is-chatting .brand__dot {
+    width: 7px;
+    height: 7px;
+  }
 }
 @media (max-height: 640px) {
   body.is-chatting .dot-window {

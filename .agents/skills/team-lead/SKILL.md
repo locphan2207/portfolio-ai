@@ -181,10 +181,12 @@ re-running the build or browser suite yourself:
 
 After a batch that changes the live frontend, backend, prompts, or `firestore.rules` has
 merged to `main` (and only when a Cloud Run service is configured / approved for deploy),
-start one dev session to deploy from `main` using `gcloud` (and release audited
-`firestore.rules` if changed), verify the live service URL + health/chat checks, and report
-the live URL and any updated environment notes back through a PR if `AGENTS.md` needs
-updating. A change to docs or this skill alone needs no deploy.
+start one dev session to pull `origin/main` and deploy from clean `main` via `npm run deploy`
+(`scripts/deploy.sh`, which enforces `main == origin/main` and stamps `git-sha` on Cloud Run),
+release audited `firestore.rules` if changed, verify the live service URL + health/chat checks,
+and report the live URL and any updated environment notes back through a PR if `AGENTS.md`
+needs updating. Never deploy from a feature branch. A change to docs or this skill alone needs
+no deploy.
 
 ## What does not work
 

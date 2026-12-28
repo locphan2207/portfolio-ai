@@ -151,7 +151,7 @@ function getContentSecurityPolicy(rawPath: string): string {
   if (reqPath === '/admin' || reqPath === '/admin/' || reqPath === '/admin.html') {
     return ADMIN_CSP;
   }
-  if (reqPath === '/static' || reqPath.startsWith('/static/')) {
+  if (reqPath === '/portfolio' || reqPath.startsWith('/portfolio/')) {
     return STATIC_CSP;
   }
   return ROOT_CSP;
@@ -490,24 +490,14 @@ export function createApp(options: CreateAppOptions = {}): Express {
     res.sendFile(path.join(publicDir, 'admin.html'));
   });
 
-  app.get('/static', (req: Request, res: Response, next: NextFunction) => {
-    if (req.path !== '/static') {
+  app.get('/portfolio', (req: Request, res: Response, next: NextFunction) => {
+    if (req.path !== '/portfolio') {
       next();
       return;
     }
     const queryIndex = req.originalUrl.indexOf('?');
     const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
-    res.redirect(301, `/static/${search}`);
-  });
-
-  app.get(['/portfolio', '/portfolio/'], (req: Request, res: Response, next: NextFunction) => {
-    if (req.path !== '/portfolio' && req.path !== '/portfolio/') {
-      next();
-      return;
-    }
-    const queryIndex = req.originalUrl.indexOf('?');
-    const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
-    res.redirect(301, `/static/${search}`);
+    res.redirect(301, `/portfolio/${search}`);
   });
 
   app.use(

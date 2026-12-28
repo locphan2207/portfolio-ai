@@ -811,15 +811,15 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
     'How is portfolio-ai built?',
   );
   assert.equal(
-    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/static/' }),
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/portfolio/' }),
     null,
   );
   assert.equal(
-    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/static' }),
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://loc-phan.com/portfolio' }),
     null,
   );
   assert.equal(
-    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://www.loc-phan.com/static/' }),
+    helpers.getFeaturedProjectAction({ title: 'Classic portfolio', url: 'https://www.loc-phan.com/portfolio/' }),
     null,
   );
   assert.equal(
@@ -835,7 +835,35 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
   );
   assert.equal(
     helpers.getFeaturedProjectAction({
-      title: 'Case Management Migration',
+      title: 'Customer Support Case Management',
+      url: 'https://loc-phan.com',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Agentic System & SKILLs',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Two-Tower ML & LLM Recommendation Serving',
+      url: 'https://loc-phan.com',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Google Cloud Portfolio',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Smarkets Betting Exchange',
       url: 'https://loc-phan.com/',
     }),
     null,
@@ -903,8 +931,8 @@ test('featured project cards render Ask how it is built without nesting button i
               {
                 kicker: 'LINK',
                 title: 'Classic Portfolio',
-                desc: 'Visit loc-phan.com/static/.',
-                url: 'https://loc-phan.com/static/',
+                desc: 'Visit loc-phan.com/portfolio/.',
+                url: 'https://loc-phan.com/portfolio/',
               },
             ],
             visual: null,
@@ -952,7 +980,7 @@ test('featured project cards render Ask how it is built without nesting button i
     (el) => el.tagName === 'A' && el.classList.contains('icard'),
   );
   assert.equal(nonProjectLinkCards.length, 1);
-  assert.equal(nonProjectLinkCards[0]?.href, 'https://loc-phan.com/static/');
+  assert.equal(nonProjectLinkCards[0]?.href, 'https://loc-phan.com/portfolio/');
 
   // Meridian card has both Ask how it's built button and external Visit site link
   const meridianCard = projectCards[0];
@@ -992,10 +1020,12 @@ test('featured project cards render Ask how it is built without nesting button i
 test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-site URLs and answered build prompts', () => {
   const helpers = loadHelpersOnly();
 
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com'), true);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/'), true);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://www.loc-phan.com/'), true);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.cloud.run/'), true);
-  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/static/'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/portfolio/'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/portfolio'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://meridianstock.app/'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://github.com/locphan2207'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com.evil.example/'), false);
@@ -1007,6 +1037,14 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Meridian', visual: null })],
     [],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Meridian', visual: 'meridian-architecture' })],
+    ['meridian'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Kanji Card', visual: 'kanji-card-architecture' })],
+    ['kanji-card'],
   );
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'What does Loc build at Google?', visual: 'google-system' })],
@@ -1034,12 +1072,74 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   );
 });
 
+test('Google project highlight cards carrying self URLs render without Ask how it is built or self-links', async () => {
+  const harness = createClientHarness({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        reply: 'At Google, Loc builds enterprise systems, customer-facing agentic workflows, and ML recommendation serving.',
+        emotion: 'excited',
+        visual: 'google-system',
+        cards: [
+          {
+            kicker: 'GOOGLE • ENTERPRISE',
+            title: 'Enterprise Sales & Support Platform',
+            desc: 'Distributed SQL & RPC migrations across 10+ teams.',
+            url: 'https://loc-phan.com/',
+          },
+          {
+            kicker: 'GOOGLE • CASE MGMT',
+            title: 'Customer Support Case Management',
+            desc: 'High-throughput case workflows and zero-downtime cutovers.',
+            url: 'https://loc-phan.com',
+          },
+          {
+            kicker: 'GOOGLE • APPLIED AI',
+            title: 'Agentic System & SKILLs',
+            desc: 'Customer-facing agentic workflows and authored SKILLs.',
+            url: 'https://loc-phan.com/',
+          },
+          {
+            kicker: 'GOOGLE • ML SERVING',
+            title: 'Two-Tower ML & LLM Recommendation Serving',
+            desc: 'Real-time feature fetching, KNN ranking, and A/B experiments.',
+            url: 'https://loc-phan.com',
+          },
+        ],
+        followUps: ['Tell me about the agentic system'],
+      }),
+    }),
+  });
+
+  harness.submitPrompt('What does Loc build at Google?');
+  await flushAsync(50);
+
+  const aiMsg = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[0];
+  assert.ok(aiMsg);
+  const cards = aiMsg.findAll((el) => el.classList.contains('icard'));
+  assert.equal(cards.length, 4);
+  for (const card of cards) {
+    assert.equal(card.tagName, 'DIV');
+    assert.equal(card.classList.contains('icard--project'), false);
+    assert.equal(card.dataset.project, undefined);
+    assert.equal(card.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+    assert.equal(card.findAll((el) => el.classList.contains('icard__link')).length, 0);
+  }
+});
+
 test('inline project cards omit redundant Ask how it is built loops and self-referential Visit site links', async () => {
   let turn = 0;
+  const sentPrompts: string[] = [];
 
   const harness = createClientHarness({
-    fetchImpl: async () => {
+    fetchImpl: async (_url, init) => {
       turn += 1;
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      sentPrompts.push(parsed.messages[parsed.messages.length - 1]?.content ?? '');
+
       if (turn === 1) {
         return {
           ok: true,
@@ -1054,6 +1154,12 @@ test('inline project cards omit redundant Ask how it is built loops and self-ref
                 title: 'Meridian',
                 desc: 'Plain-English stock verdicts.',
                 url: 'https://meridianstock.app/',
+              },
+              {
+                kicker: 'JAPANESE FLASHCARDS',
+                title: 'Kanji Card',
+                desc: 'Tactile paper-like Japanese flashcards.',
+                url: 'https://kanjicard.app/',
               },
               {
                 kicker: 'INTERACTIVE PORTFOLIO',
@@ -1091,16 +1197,30 @@ test('inline project cards omit redundant Ask how it is built loops and self-ref
           ok: true,
           status: 200,
           json: async () => ({
-            reply: 'Here is how portfolio-ai is built, plus other featured projects.',
+            reply: 'Meridian is built with SvelteKit, TypeScript, and Vite.',
             emotion: 'excited',
-            visual: 'meta-architecture',
+            visual: 'meridian-architecture',
             cards: [
               {
-                kicker: 'Portfolio Architecture',
-                title: 'Interactive AI Portfolio',
-                desc: 'Self-referential card should be omitted.',
-                url: 'https://loc-phan.com/',
+                kicker: 'Featured Project',
+                title: 'Meridian',
+                desc: 'Plain-English stock verdicts.',
+                url: 'https://meridianstock.app/',
               },
+            ],
+            followUps: [],
+          }),
+        };
+      }
+      if (turn === 4) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            reply: 'Kanji Card compiles 2,524 kanji into 24 on-demand static deck files.',
+            emotion: 'excited',
+            visual: 'kanji-card-architecture',
+            cards: [
               {
                 kicker: 'Featured Project',
                 title: 'Kanji Card',
@@ -1116,15 +1236,21 @@ test('inline project cards omit redundant Ask how it is built loops and self-ref
         ok: true,
         status: 200,
         json: async () => ({
-          reply: 'Meridian is built with SvelteKit, TypeScript, and Vite.',
+          reply: 'Here is how portfolio-ai is built, plus other featured projects.',
           emotion: 'excited',
-          visual: null,
+          visual: 'meta-architecture',
           cards: [
             {
+              kicker: 'Portfolio Architecture',
+              title: 'Interactive AI Portfolio',
+              desc: 'Self-referential card should be omitted.',
+              url: 'https://loc-phan.com/',
+            },
+            {
               kicker: 'Featured Project',
-              title: 'Meridian',
-              desc: 'Plain-English stock verdicts.',
-              url: 'https://meridianstock.app/',
+              title: 'Kanji Card',
+              desc: 'Tactile paper-like Japanese flashcards.',
+              url: 'https://kanjicard.app/',
             },
           ],
           followUps: [],
@@ -1133,53 +1259,79 @@ test('inline project cards omit redundant Ask how it is built loops and self-ref
     },
   });
 
-  // Turn 1: Side projects list keeps Ask how it's built on Interactive AI Portfolio,
-  // but hides Visit site ↗ since https://loc-phan.com/ is the current site.
+  // Turn 1: Side projects list keeps Ask how it's built on Meridian, Kanji Card, and Interactive AI Portfolio,
+  // but hides Visit site ↗ on Interactive AI Portfolio since https://loc-phan.com/ is the current site.
   harness.submitPrompt("Show me Loc's side projects.");
   await flushAsync(50);
 
   const turn1Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[0];
+  const turn1MeridianCard = turn1Assistant?.findAll((el) => el.dataset.project === 'meridian')[0];
+  const turn1KanjiCard = turn1Assistant?.findAll((el) => el.dataset.project === 'kanji-card')[0];
   const turn1PortfolioCard = turn1Assistant?.findAll((el) => el.dataset.project === 'portfolio-ai')[0];
+  assert.ok(turn1MeridianCard);
+  assert.ok(turn1KanjiCard);
   assert.ok(turn1PortfolioCard);
   assert.equal(turn1PortfolioCard.findAll((el) => el.classList.contains('icard__ask-btn')).length, 1);
   assert.equal(turn1PortfolioCard.findAll((el) => el.classList.contains('icard__link')).length, 0);
 
-  // Turn 2: Clicking Ask how it's built on Interactive AI Portfolio omits the redundant
-  // self-referential Portfolio Architecture card completely (no infinite loop).
+  // Turn 2: Clicking Ask how it's built on Interactive AI Portfolio submits "How is portfolio-ai built?"
+  // and omits the redundant self-referential Portfolio Architecture card completely (no infinite loop).
   const portfolioAskBtn = turn1PortfolioCard.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
   portfolioAskBtn?.click();
   await flushAsync(50);
 
+  assert.equal(sentPrompts[1], 'How is portfolio-ai built?');
   const turn2Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[1];
   assert.ok(turn2Assistant);
   assert.equal(turn2Assistant.findAll((el) => el.getAttribute('data-visual') === 'meta-architecture').length, 1);
   assert.equal(turn2Assistant.findAll((el) => el.classList.contains('inline-cards')).length, 0);
   assert.equal(turn2Assistant.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
 
-  // Turn 3: Asking how portfolio-ai is built still renders OTHER project cards cleanly.
-  harness.submitPrompt('How is portfolio-ai built?');
+  // Turn 3: Going back to Turn 1's Meridian card and clicking Ask how it's built submits
+  // "How is Meridian built?" (never "How is portfolio-ai built?"), and renders Meridian's card
+  // as a direct external link without a redundant Ask how it's built button.
+  const meridianAskBtn = turn1MeridianCard.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  meridianAskBtn?.click();
   await flushAsync(50);
 
+  assert.equal(sentPrompts[2], 'How is Meridian built?');
   const turn3Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[2];
   assert.ok(turn3Assistant);
+  assert.equal(turn3Assistant.findAll((el) => el.getAttribute('data-visual') === 'meridian-architecture').length, 1);
   const turn3Cards = turn3Assistant.findAll((el) => el.classList.contains('icard'));
   assert.equal(turn3Cards.length, 1);
-  assert.equal(turn3Cards[0]?.dataset.project, 'kanji-card');
-  assert.equal(turn3Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 1);
-  assert.equal(turn3Cards[0]?.findAll((el) => el.classList.contains('icard__link')).length, 1);
+  assert.equal(turn3Cards[0]?.tagName, 'A');
+  assert.equal(turn3Cards[0]?.href, 'https://meridianstock.app/');
+  assert.equal(turn3Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
 
-  // Turn 4: Asking how Meridian is built renders the Meridian card as a direct external link
-  // without a redundant Ask how it's built button.
-  harness.submitPrompt('How is Meridian built?');
+  // Turn 4: Going back to Turn 1's Kanji Card and clicking Ask how it's built submits
+  // "How is Kanji Card built?" (never "How is portfolio-ai built?"), and renders Kanji Card
+  // as a direct external link without a redundant Ask how it's built button.
+  const kanjiAskBtn = turn1KanjiCard.findAll((el) => el.classList.contains('icard__ask-btn'))[0];
+  kanjiAskBtn?.click();
   await flushAsync(50);
 
+  assert.equal(sentPrompts[3], 'How is Kanji Card built?');
   const turn4Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[3];
   assert.ok(turn4Assistant);
+  assert.equal(turn4Assistant.findAll((el) => el.getAttribute('data-visual') === 'kanji-card-architecture').length, 1);
   const turn4Cards = turn4Assistant.findAll((el) => el.classList.contains('icard'));
   assert.equal(turn4Cards.length, 1);
   assert.equal(turn4Cards[0]?.tagName, 'A');
-  assert.equal(turn4Cards[0]?.href, 'https://meridianstock.app/');
+  assert.equal(turn4Cards[0]?.href, 'https://kanjicard.app/');
   assert.equal(turn4Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 0);
+
+  // Turn 5: Asking how portfolio-ai is built still renders OTHER project cards cleanly.
+  harness.submitPrompt('How is portfolio-ai built?');
+  await flushAsync(50);
+
+  const turn5Assistant = harness.messages.findAll((el) => el.classList.contains('msg--ai'))[4];
+  assert.ok(turn5Assistant);
+  const turn5Cards = turn5Assistant.findAll((el) => el.classList.contains('icard'));
+  assert.equal(turn5Cards.length, 1);
+  assert.equal(turn5Cards[0]?.dataset.project, 'kanji-card');
+  assert.equal(turn5Cards[0]?.findAll((el) => el.classList.contains('icard__ask-btn')).length, 1);
+  assert.equal(turn5Cards[0]?.findAll((el) => el.classList.contains('icard__link')).length, 1);
 });
 
 test('clicking a dynamic follow-up chip submits it immediately and New chat resets chips to starters', async () => {
@@ -1282,21 +1434,73 @@ test('career-timeline visual renders 4 milestones, supports node/keyboard clicks
     assert.equal(node.getAttribute('tabindex'), '0');
   }
 
-  // Click Smarkets milestone node -> updates caption and shows contextual follow-up button
+  // Verify Google (2020–present) group container visually wraps Foundations, Case Management, and Enterprise AI
+  const googleGroup = figure.findAll((el) => el.getAttribute('data-group') === 'google')[0];
+  assert.ok(googleGroup, 'expected Google company container group');
+  assert.equal(googleGroup.classList.contains('on'), true);
+  const groupRect = googleGroup.findAll((el) => el.classList.contains('g-box'))[0];
+  assert.ok(groupRect);
+  const gx = Number(groupRect.getAttribute('x'));
+  const gy = Number(groupRect.getAttribute('y'));
+  const gw = Number(groupRect.getAttribute('width'));
+  const gh = Number(groupRect.getAttribute('height'));
+  const getBox = (nodeId: string) => {
+    const node = nodes.find((n) => n.getAttribute('data-node') === nodeId);
+    const rect = node?.findAll((el) => el.classList.contains('n-box'))[0];
+    assert.ok(rect, `expected rect for ${nodeId}`);
+    return {
+      x: Number(rect.getAttribute('x')),
+      y: Number(rect.getAttribute('y')),
+      w: Number(rect.getAttribute('width')),
+      h: Number(rect.getAttribute('height')),
+    };
+  };
+  for (const googleChildId of ['foundations', 'case-mgmt', 'enterprise']) {
+    const b = getBox(googleChildId);
+    assert.ok(b.x >= gx && b.x + b.w <= gx + gw, `${googleChildId} should sit horizontally inside Google group`);
+    assert.ok(b.y >= gy && b.y + b.h <= gy + gh, `${googleChildId} should sit vertically inside Google group`);
+  }
+  const smarketsBox = getBox('smarkets');
+  assert.ok(smarketsBox.x + smarketsBox.w < gx, 'Smarkets should sit outside to the left of Google group');
+
+  // Click Smarkets milestone node -> deactivates Google group, updates caption, and shows contextual follow-up button
   const smarketsNode = nodes.find((n) => n.getAttribute('data-node') === 'smarkets');
   assert.ok(smarketsNode);
   smarketsNode.click();
   assert.equal(figure.dataset.activeLayer, 'smarkets');
+  assert.equal(googleGroup.classList.contains('on'), false);
   const caption = figure.findAll((el) => el.classList.contains('sysmap__cap'))[0];
   assert.match(caption?.textContent ?? '', /May 2018–Feb 2020/);
   assert.match(caption?.textContent ?? '', /9,000 users/);
 
-  // Keyboard Enter activates Enterprise AI milestone
+  // Click Case Management -> activates Google group and clearly identifies it as inside Google
+  const caseMgmtNode = nodes.find((n) => n.getAttribute('data-node') === 'case-mgmt');
+  assert.ok(caseMgmtNode);
+  caseMgmtNode.click();
+  assert.equal(figure.dataset.activeLayer, 'case-mgmt');
+  assert.equal(googleGroup.classList.contains('on'), true);
+  assert.match(caption?.textContent ?? '', /Google/i);
+
+  // Keyboard Enter activates Enterprise AI milestone inside Google and exposes separate Agentic & Two-Tower follow-ups
   const enterpriseNode = nodes.find((n) => n.getAttribute('data-node') === 'enterprise');
   assert.ok(enterpriseNode);
   enterpriseNode.dispatch('keydown', { key: 'Enter', preventDefault() {} });
   assert.equal(figure.dataset.activeLayer, 'enterprise');
+  assert.equal(googleGroup.classList.contains('on'), true);
+  assert.match(caption?.textContent ?? '', /Google/i);
   assert.match(caption?.textContent ?? '', /Two-Tower/i);
+  const enterpriseFollowUps = figure.findAll((el) => el.classList.contains('sysmap__followup-btn'));
+  assert.equal(enterpriseFollowUps.length, 2);
+  assert.equal(enterpriseFollowUps[0]?.textContent, 'Ask about Agentic & SKILLs');
+  assert.equal(
+    enterpriseFollowUps[0]?.getAttribute('data-prompt'),
+    "Tell me about Loc's agentic design and SKILLs work at Google.",
+  );
+  assert.equal(enterpriseFollowUps[1]?.textContent, 'Ask about Two-Tower ML');
+  assert.equal(
+    enterpriseFollowUps[1]?.getAttribute('data-prompt'),
+    "How does Loc's Two-Tower ML and LLM recommendation serving work?",
+  );
 
   // Switch back to Smarkets and click its contextual follow-up button
   smarketsNode.click();
@@ -1307,73 +1511,100 @@ test('career-timeline visual renders 4 milestones, supports node/keyboard clicks
   assert.equal(sentPrompts[1], 'What did Loc build at Smarkets?');
 });
 
-test('ml-serving and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
+test('agentic-system, ml-serving, meridian-architecture, kanji-card-architecture, and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
+  const visualFixtures = [
+    {
+      visual: 'agentic-system',
+      prompt: "Tell me about Loc's agentic design and SKILLs work at Google.",
+      reply: 'Here is how Loc’s customer-facing agentic system and SKILLs work.',
+      expectedNodeCount: 5,
+      clickNode: 'partner-tools',
+      expectedCaptionRegex: /partner-team tools/i,
+    },
+    {
+      visual: 'ml-serving',
+      prompt: 'How does the Two-Tower ML recommendation serving pipeline work?',
+      reply: 'Here is how the real-time ML and LLM recommendation serving pipeline works.',
+      expectedNodeCount: 5,
+      clickNode: 'knn',
+      expectedCaptionRegex: /KNN/i,
+    },
+    {
+      visual: 'meridian-architecture',
+      prompt: 'How is Meridian built?',
+      reply: 'Here is how Meridian is architected.',
+      expectedNodeCount: 4,
+      clickNode: 'domain',
+      expectedCaptionRegex: /Signal Read/i,
+    },
+    {
+      visual: 'kanji-card-architecture',
+      prompt: 'How is Kanji Card built?',
+      reply: 'Here is how Kanji Card is built.',
+      expectedNodeCount: 4,
+      clickNode: 'pipeline',
+      expectedCaptionRegex: /build_cards\.py/i,
+    },
+    {
+      visual: 'meta-architecture',
+      prompt: 'How is portfolio-ai built?',
+      reply: 'Here is how portfolio-ai is architected.',
+      expectedNodeCount: 4,
+      clickNode: 'edd',
+      expectedCaptionRegex: /EDD/i,
+    },
+  ];
   let turn = 0;
 
   const harness = createClientHarness({
     fetchImpl: async () => {
+      const fixture = visualFixtures[turn]!;
       turn += 1;
-      if (turn === 1) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            reply: 'Here is how the real-time ML and LLM recommendation serving pipeline works.',
-            emotion: 'excited',
-            cards: [],
-            visual: 'ml-serving',
-            followUps: [],
-          }),
-        };
-      }
       return {
         ok: true,
         status: 200,
         json: async () => ({
-          reply: 'Here is how portfolio-ai is architected.',
+          reply: fixture.reply,
           emotion: 'excited',
           cards: [],
-          visual: 'meta-architecture',
+          visual: fixture.visual,
           followUps: [],
         }),
       };
     },
   });
 
-  harness.submitPrompt('How does the Two-Tower ML recommendation serving pipeline work?');
-  await flushAsync(50);
-
-  const mlFig = harness.messages.findAll((el) => el.getAttribute('data-visual') === 'ml-serving')[0];
-  assert.ok(mlFig);
-  const mlNodes = mlFig.findAll((el) => el.classList.contains('node'));
-  assert.equal(mlNodes.length, 5);
-  const knnNode = mlNodes.find((n) => n.getAttribute('data-node') === 'knn');
-  assert.ok(knnNode);
-  knnNode.click();
-  assert.equal(mlFig.dataset.activeLayer, 'knn');
-  const mlCap = mlFig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
-  assert.match(mlCap?.textContent ?? '', /KNN/i);
-
-  harness.submitPrompt('How is portfolio-ai built?');
-  await flushAsync(50);
-
-  const metaFig = harness.messages.findAll(
-    (el) => el.getAttribute('data-visual') === 'meta-architecture',
-  )[0];
-  assert.ok(metaFig);
-  const metaNodes = metaFig.findAll((el) => el.classList.contains('node'));
-  assert.equal(metaNodes.length, 4);
-
   const forbiddenModelPattern = /\b(gemini|claude|gpt-?\d|llama|mistral|opus|sonnet|haiku)\b/i;
-  for (const node of metaNodes) {
-    node.click();
-    const metaCap = metaFig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
-    assert.ok((metaCap?.textContent ?? '').length > 20);
-    assert.equal(
-      forbiddenModelPattern.test(metaFig.textContent),
-      false,
-      `meta-architecture must not contain AI model names: ${metaFig.textContent}`,
-    );
+
+  for (const fixture of visualFixtures) {
+    harness.submitPrompt(fixture.prompt);
+    await flushAsync(50);
+
+    const fig = harness.messages.findAll(
+      (el) => el.getAttribute('data-visual') === fixture.visual,
+    )[0];
+    assert.ok(fig, `expected rendered figure for ${fixture.visual}`);
+
+    const nodes = fig.findAll((el) => el.classList.contains('node'));
+    assert.equal(nodes.length, fixture.expectedNodeCount, `${fixture.visual} node count`);
+
+    const targetNode = nodes.find((n) => n.getAttribute('data-node') === fixture.clickNode);
+    assert.ok(targetNode, `expected node ${fixture.clickNode} in ${fixture.visual}`);
+    targetNode.click();
+    assert.equal(fig.dataset.activeLayer, fixture.clickNode);
+    const cap = fig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
+    assert.match(cap?.textContent ?? '', fixture.expectedCaptionRegex);
+
+    for (const node of nodes) {
+      node.click();
+      const activeCap = fig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
+      assert.ok((activeCap?.textContent ?? '').length > 20);
+      assert.equal(
+        forbiddenModelPattern.test(fig.textContent),
+        false,
+        `${fixture.visual} must not contain AI model names: ${fig.textContent}`,
+      );
+    }
   }
 });
 
@@ -1395,7 +1626,7 @@ test('buildRecruiterBrief formats grounded Q&A highlights with verified links an
   assert.match(brief, /Software Engineer \(L4\)/);
   assert.equal(brief.includes('Unanswered trailing prompt'), false);
   assert.match(brief, /https:\/\/loc-phan\.com\b/);
-  assert.match(brief, /https:\/\/loc-phan\.com\/static\//);
+  assert.match(brief, /https:\/\/loc-phan\.com\/portfolio\//);
   assert.match(brief, /locphan2207@gmail\.com/);
   assert.match(brief, /https:\/\/github\.com\/locphan2207/);
   assert.match(brief, /https:\/\/linkedin\.com\/in\/tanloc-phan\//);
@@ -1562,8 +1793,20 @@ test('detectCameoTopic maps Kanji Card, Meridian, and Google/distributed/ML turn
     'nodes',
   );
   assert.equal(
+    helpers.detectCameoTopic({ prompt: 'Tell me about agentic design', reply: '', visual: 'agentic-system', cards: [] }),
+    'nodes',
+  );
+  assert.equal(
     helpers.detectCameoTopic({ prompt: 'Tell me about ML serving', reply: '', visual: 'ml-serving', cards: [] }),
     'nodes',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'Tell me about this architecture', reply: '', visual: 'meridian-architecture', cards: [] }),
+    'wave',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'Tell me about this architecture', reply: '', visual: 'kanji-card-architecture', cards: [] }),
+    'card',
   );
   assert.equal(
     helpers.detectCameoTopic({ prompt: 'How is Kanji Card built?', reply: '', visual: null, cards: [] }),
@@ -2052,6 +2295,28 @@ test('buildSanitizedTurnTelemetry allowlists only client-visible fields and stri
   assert.equal(serialized.includes('DO NOT LEAK'), false);
   assert.equal(serialized.includes('internal-model-id'), false);
   assert.equal(serialized.includes('AIza-fake'), false);
+
+  for (const visual of [
+    'google-system',
+    'career-timeline',
+    'agentic-system',
+    'ml-serving',
+    'meridian-architecture',
+    'kanji-card-architecture',
+    'meta-architecture',
+  ]) {
+    const telemetry = helpers.buildSanitizedTurnTelemetry(
+      {
+        emotion: 'excited',
+        sentiment: 'neutral',
+        visual,
+        cards: [],
+        followUps: [],
+      },
+      120,
+    );
+    assert.equal(telemetry?.visual, visual);
+  }
 
   // Unknown emotion/sentiment/visual clamp to safe defaults
   const clamped = helpers.buildSanitizedTurnTelemetry(

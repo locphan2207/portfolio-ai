@@ -191,8 +191,16 @@ test('sanitizeFollowUps strips control chars, clamps length, deduplicates, and l
   assert.deepEqual(sanitizeFollowUps(null), []);
 });
 
-test('sanitizeModelOutput validates all 4 visuals, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
-  for (const visual of ['google-system', 'career-timeline', 'ml-serving', 'meta-architecture'] as const) {
+test('sanitizeModelOutput validates all 7 visuals, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
+  for (const visual of [
+    'google-system',
+    'career-timeline',
+    'agentic-system',
+    'ml-serving',
+    'meridian-architecture',
+    'kanji-card-architecture',
+    'meta-architecture',
+  ] as const) {
     const valid = sanitizeModelOutput({
       reply: `Verified reply for ${visual}.`,
       sentiment: 'neutral',
@@ -1003,16 +1011,16 @@ function rawHttpRequest(
   });
 }
 
-test('CSP headers, /static -> /static/ 301 redirect, and www.loc-phan.com -> loc-phan.com 301 redirect work', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'portfolio-ai-static-'));
+test('CSP headers, /portfolio -> /portfolio/ 301 redirect, /static 404, and www.loc-phan.com -> loc-phan.com 301 redirect work', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'portfolio-ai-classic-'));
   let server: http.Server | null = null;
   try {
     const tmpPublic = path.join(tmpRoot, 'public');
-    const tmpStatic = path.join(tmpPublic, 'static');
-    fs.mkdirSync(tmpStatic, { recursive: true });
+    const tmpPortfolio = path.join(tmpPublic, 'portfolio');
+    fs.mkdirSync(tmpPortfolio, { recursive: true });
     fs.writeFileSync(path.join(tmpPublic, 'index.html'), '<!doctype html><title>AI</title>');
     fs.writeFileSync(path.join(tmpPublic, 'admin.html'), '<!doctype html><title>Admin</title>');
-    fs.writeFileSync(path.join(tmpStatic, 'index.html'), '<!doctype html><title>Static</title>');
+    fs.writeFileSync(path.join(tmpPortfolio, 'index.html'), '<!doctype html><title>Portfolio</title>');
 
     const store = new MockSessionStore();
     const modelClient: ModelClient = {
@@ -1078,65 +1086,56 @@ test('CSP headers, /static -> /static/ 301 redirect, and www.loc-phan.com -> loc
     assert.ok(!adminCsp.includes('unsafe-eval'));
     assert.ok(!/(^|\s)\*(\s|;|$)/.test(adminCsp));
 
-    // 3. /static -> /static/ 301 redirect preserves query string and security headers
-    const staticRedirect = await rawHttpRequest(port, 'GET', '/static?ref=nav&foo=bar');
-    assert.equal(staticRedirect.statusCode, 301);
-    assert.equal(staticRedirect.headers.location, '/static/?ref=nav&foo=bar');
-    assert.equal(staticRedirect.headers['x-content-type-options'], 'nosniff');
-
-    const staticHeadRedirect = await rawHttpRequest(port, 'HEAD', '/static');
-    assert.equal(staticHeadRedirect.statusCode, 301);
-    assert.equal(staticHeadRedirect.headers.location, '/static/');
-
-    // 3b. /portfolio and /portfolio/ -> /static/ 301 redirects preserve query strings and security headers
-    const portfolioRedirect = await rawHttpRequest(port, 'GET', '/portfolio');
+    // 3. /portfolio -> /portfolio/ 301 redirect preserves query string and security headers
+    const portfolioRedirect = await rawHttpRequest(port, 'GET', '/portfolio?ref=nav&foo=bar');
     assert.equal(portfolioRedirect.statusCode, 301);
-    assert.equal(portfolioRedirect.headers.location, '/static/');
+    assert.equal(portfolioRedirect.headers.location, '/portfolio/?ref=nav&foo=bar');
     assert.equal(portfolioRedirect.headers['x-content-type-options'], 'nosniff');
 
-    const portfolioSlashRedirect = await rawHttpRequest(port, 'GET', '/portfolio/');
-    assert.equal(portfolioSlashRedirect.statusCode, 301);
-    assert.equal(portfolioSlashRedirect.headers.location, '/static/');
-    assert.equal(portfolioSlashRedirect.headers['x-content-type-options'], 'nosniff');
+    const portfolioBareRedirect = await rawHttpRequest(port, 'GET', '/portfolio');
+    assert.equal(portfolioBareRedirect.statusCode, 301);
+    assert.equal(portfolioBareRedirect.headers.location, '/portfolio/');
+    assert.equal(portfolioBareRedirect.headers['x-content-type-options'], 'nosniff');
 
     const portfolioHeadRedirect = await rawHttpRequest(port, 'HEAD', '/portfolio');
     assert.equal(portfolioHeadRedirect.statusCode, 301);
-    assert.equal(portfolioHeadRedirect.headers.location, '/static/');
+    assert.equal(portfolioHeadRedirect.headers.location, '/portfolio/');
 
-    const portfolioSlashHeadRedirect = await rawHttpRequest(port, 'HEAD', '/portfolio/');
-    assert.equal(portfolioSlashHeadRedirect.statusCode, 301);
-    assert.equal(portfolioSlashHeadRedirect.headers.location, '/static/');
-
-    const portfolioQueryRedirect = await rawHttpRequest(port, 'GET', '/portfolio?ref=gh');
-    assert.equal(portfolioQueryRedirect.statusCode, 301);
-    assert.equal(portfolioQueryRedirect.headers.location, '/static/?ref=gh');
-
-    const portfolioSlashQueryRedirect = await rawHttpRequest(port, 'GET', '/portfolio/?ref=gh');
-    assert.equal(portfolioSlashQueryRedirect.statusCode, 301);
-    assert.equal(portfolioSlashQueryRedirect.headers.location, '/static/?ref=gh');
+    const portfolioHeadQueryRedirect = await rawHttpRequest(port, 'HEAD', '/portfolio?ref=gh');
+    assert.equal(portfolioHeadQueryRedirect.statusCode, 301);
+    assert.equal(portfolioHeadQueryRedirect.headers.location, '/portfolio/?ref=gh');
 
     const portfolioSubpath = await rawHttpRequest(port, 'GET', '/portfolio/unknown');
     assert.equal(portfolioSubpath.statusCode, 404);
 
-    // 4. /static/ serves static index.html with no-cache and static CSP
-    const staticPage = await rawHttpRequest(port, 'GET', '/static/');
-    assert.equal(staticPage.statusCode, 200);
-    assert.equal(staticPage.headers['cache-control'], 'no-cache');
-    const staticCsp = String(staticPage.headers['content-security-policy'] ?? '');
-    assert.match(staticCsp, /script-src 'self' 'unsafe-inline'/);
-    assert.match(staticCsp, /style-src 'self' 'unsafe-inline'/);
-    assert.match(staticCsp, /img-src 'self' data:/);
-    assert.match(staticCsp, /font-src 'self'/);
-    assert.match(staticCsp, /frame-ancestors 'none'/);
-    assert.ok(!staticCsp.includes('unsafe-eval'));
-    assert.ok(!/(^|\s)\*(\s|;|$)/.test(staticCsp));
+    // 3b. Removed /static and /static/ routes return 404 and do not receive classic static CSP
+    const removedStatic = await rawHttpRequest(port, 'GET', '/static');
+    assert.equal(removedStatic.statusCode, 404);
+    assert.ok(!String(removedStatic.headers['content-security-policy'] ?? '').includes('unsafe-inline'));
+
+    const removedStaticSlash = await rawHttpRequest(port, 'GET', '/static/');
+    assert.equal(removedStaticSlash.statusCode, 404);
+    assert.ok(!String(removedStaticSlash.headers['content-security-policy'] ?? '').includes('unsafe-inline'));
+
+    // 4. /portfolio/ serves classic portfolio index.html with no-cache and classic static CSP
+    const portfolioPage = await rawHttpRequest(port, 'GET', '/portfolio/');
+    assert.equal(portfolioPage.statusCode, 200);
+    assert.equal(portfolioPage.headers['cache-control'], 'no-cache');
+    const portfolioCsp = String(portfolioPage.headers['content-security-policy'] ?? '');
+    assert.match(portfolioCsp, /script-src 'self' 'unsafe-inline'/);
+    assert.match(portfolioCsp, /style-src 'self' 'unsafe-inline'/);
+    assert.match(portfolioCsp, /img-src 'self' data:/);
+    assert.match(portfolioCsp, /font-src 'self'/);
+    assert.match(portfolioCsp, /frame-ancestors 'none'/);
+    assert.ok(!portfolioCsp.includes('unsafe-eval'));
+    assert.ok(!/(^|\s)\*(\s|;|$)/.test(portfolioCsp));
 
     // 5. www.loc-phan.com redirects GET/HEAD with 301 preserving path and query
-    const wwwXfh = await rawHttpRequest(port, 'GET', '/static/?from=www', {
+    const wwwXfh = await rawHttpRequest(port, 'GET', '/portfolio/?from=www', {
       'X-Forwarded-Host': 'WWW.LOC-PHAN.COM:443, edge.internal',
     });
     assert.equal(wwwXfh.statusCode, 301);
-    assert.equal(wwwXfh.headers.location, 'https://loc-phan.com/static/?from=www');
+    assert.equal(wwwXfh.headers.location, 'https://loc-phan.com/portfolio/?from=www');
 
     const wwwHost = await rawHttpRequest(port, 'GET', '/?char=reindeer', {
       Host: 'www.loc-phan.com:443',
@@ -1618,11 +1617,25 @@ test('GET /og-ai.png serves a 1200x630 PNG and / OpenGraph tags point to https:/
     assert.match(rootHtml, /<meta\s+property="og:image:alt"\s+content="[^"]+">/);
     assert.match(rootHtml, /<meta\s+name="twitter:image"\s+content="https:\/\/loc-phan\.com\/og-ai\.png">/);
 
-    // 3. /static/ HTML retains the classic light-theme og.jpg preview
-    const staticRes = await fetch(`${baseUrl}/static/`);
-    assert.equal(staticRes.status, 200);
-    const staticHtml = await staticRes.text();
-    assert.match(staticHtml, /<meta\s+property="og:image"\s+content="https:\/\/loc-phan\.com\/static\/assets\/img\/og\.jpg">/);
+    // 3. /portfolio/ HTML retains the classic light-theme og.jpg preview and canonical URLs
+    const portfolioRes = await fetch(`${baseUrl}/portfolio/`);
+    assert.equal(portfolioRes.status, 200);
+    const portfolioHtml = await portfolioRes.text();
+    assert.match(portfolioHtml, /<link\s+rel="canonical"\s+href="https:\/\/loc-phan\.com\/portfolio\/">/);
+    assert.match(portfolioHtml, /<meta\s+property="og:url"\s+content="https:\/\/loc-phan\.com\/portfolio\/">/);
+    assert.match(portfolioHtml, /<meta\s+property="og:image"\s+content="https:\/\/loc-phan\.com\/portfolio\/assets\/img\/og\.jpg">/);
+    assert.match(portfolioHtml, /<meta\s+name="twitter:image"\s+content="https:\/\/loc-phan\.com\/portfolio\/assets\/img\/og\.jpg">/);
+
+    // 4. /portfolio/assets/img/og.jpg is served as 200 image/jpeg
+    const classicOgRes = await fetch(`${baseUrl}/portfolio/assets/img/og.jpg`);
+    assert.equal(classicOgRes.status, 200);
+    assert.match(classicOgRes.headers.get('content-type') ?? '', /^image\/jpeg\b/i);
+
+    // 5. Removed /static and /static/ routes return 404 on the real public directory
+    const removedStaticRes = await fetch(`${baseUrl}/static`, { redirect: 'manual' });
+    assert.equal(removedStaticRes.status, 404);
+    const removedStaticSlashRes = await fetch(`${baseUrl}/static/`, { redirect: 'manual' });
+    assert.equal(removedStaticSlashRes.status, 404);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -1729,4 +1742,58 @@ test('Root HTML rewrites CSS/JS assets with 8-hex SHA-256 hashes, CSS/JS use no-
   }
 });
 
+test('Root page preloads self-hosted Fraunces font and styles .brand with Fraunces serif', async () => {
+  const store = new MockSessionStore();
+  const modelClient: ModelClient = {
+    configured: false,
+    async generateTurn() {
+      throw new Error('not called');
+    },
+  };
 
+  const config = makeTestConfig();
+  const app = createApp({
+    config,
+    modelClient,
+    store,
+    systemInstruction: 'Test system prompt.',
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 20, perHourLimit: 40, dailyLimit: 100 }),
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', () => resolve());
+    server.once('error', reject);
+  });
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const htmlRes = await fetch(`${baseUrl}/`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get('content-security-policy') ?? '', /font-src 'self'/);
+    const html = await htmlRes.text();
+    assert.match(
+      html,
+      /<link\s+rel="preload"\s+as="font"\s+type="font\/woff2"\s+href="\/portfolio\/assets\/fonts\/fraunces-latin\.woff2"\s+crossorigin>/,
+      'Expected / to preload /portfolio/assets/fonts/fraunces-latin.woff2 with crossorigin',
+    );
+
+    const fontRes = await fetch(`${baseUrl}/portfolio/assets/fonts/fraunces-latin.woff2`);
+    assert.equal(fontRes.status, 200);
+    assert.match(fontRes.headers.get('content-type') ?? '', /^font\/woff2\b/);
+    assert.equal(fontRes.headers.get('cache-control'), 'public, max-age=3600');
+    const fontBytes = new Uint8Array(await fontRes.arrayBuffer());
+    assert.ok(fontBytes.byteLength > 10_000, 'Expected non-empty Fraunces woff2 font file');
+
+    const cssRes = await fetch(`${baseUrl}/styles.css`);
+    assert.equal(cssRes.status, 200);
+    const css = await cssRes.text();
+    assert.match(css, /@font-face\s*\{[\s\S]*?font-family:\s*"Fraunces"[\s\S]*?url\("\/portfolio\/assets\/fonts\/fraunces-latin\.woff2"\)\s+format\("woff2-variations"\)/);
+    assert.match(css, /--serif:\s*"Fraunces"/);
+    assert.match(css, /\.brand\s*\{[\s\S]*?font-family:\s*var\(--serif\)[\s\S]*?font-variation-settings:\s*"SOFT"\s+0,\s*"WONK"\s+1;/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

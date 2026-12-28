@@ -37,8 +37,8 @@
       const isRootPortfolioHost =
         parsed.protocol === 'https:' &&
         (host === 'loc-phan.cloud.run' || host === 'loc-phan.com' || host === 'www.loc-phan.com');
-      const isStaticPath = /^\/static(?:\/|$)/i.test(parsed.pathname);
-      return isRootPortfolioHost && !isStaticPath;
+      const isClassicPortfolioPath = /^\/portfolio(?:\/|$)/i.test(parsed.pathname);
+      return isRootPortfolioHost && !isClassicPortfolioPath;
     } catch {
       return false;
     }
@@ -64,10 +64,11 @@
       };
     }
     const isClassicPortfolioTitle = /\bclassic\s+portfolio\b/i.test(title);
+    const isEmployerTitle = /\b(google|smarkets)\b/i.test(title);
     const isAiPortfolioTitle =
       !isClassicPortfolioTitle &&
       (/portfolio-ai|interactive ai portfolio|\bai portfolio\b/i.test(title) ||
-        (isAiPortfolioSelfUrl(url) && /\bportfolio\b/i.test(title)));
+        (!isEmployerTitle && isAiPortfolioSelfUrl(url) && /\bportfolio\b/i.test(title)));
     if (isAiPortfolioTitle) {
       return {
         id: 'portfolio-ai',
@@ -84,6 +85,10 @@
     const visual = typeof context.visual === 'string' ? context.visual.trim().toLowerCase() : '';
     if (visual === 'meta-architecture') {
       answered.add('portfolio-ai');
+    } else if (visual === 'meridian-architecture') {
+      answered.add('meridian');
+    } else if (visual === 'kanji-card-architecture') {
+      answered.add('kanji-card');
     }
     const prompt = typeof context.prompt === 'string' ? context.prompt.trim() : '';
     if (!prompt) return answered;
@@ -287,7 +292,7 @@
 
   const VERIFIED_PROFILE_LINKS = [
     { label: 'Portfolio', value: 'https://loc-phan.com' },
-    { label: 'Classic portfolio', value: 'https://loc-phan.com/static/' },
+    { label: 'Classic portfolio', value: 'https://loc-phan.com/portfolio/' },
     { label: 'Email', value: OWNER_EMAIL },
     { label: 'GitHub', value: 'https://github.com/locphan2207' },
     { label: 'LinkedIn', value: 'https://linkedin.com/in/tanloc-phan/' }
@@ -419,11 +424,17 @@
 
     const kanjiRe = /\bkanji\s*card\b|\bkanjicard\b|\bflashcards?\b|\bspaced\s+repetition\b/i;
     const meridianRe = /\bmeridian\b|\bmeridianstock\b|\bsignal\s*read\b|\boption\s*chain\b|\bmarket\s*terminal\b/i;
-    const nodesRe = /\bgoogle\b|\bdistributed\s+(?:sql|systems?)\b|\bml\s+serving\b|\btwo-tower\b|\brpc\b|\bdatastore\b|\blive\s+migration\b|\bdual\s+writes?\b|\bbackend\b|\bprotocol\s+buffers?\b/i;
+    const nodesRe = /\bgoogle\b|\bagentic\b|\bdistributed\s+(?:sql|systems?)\b|\bml\s+serving\b|\btwo-tower\b|\brpc\b|\bdatastore\b|\blive\s+migration\b|\bdual\s+writes?\b|\bbackend\b|\bprotocol\s+buffers?\b/i;
 
     // 1. Explicit visual cues from backend
-    if (visual === 'google-system' || visual === 'ml-serving') {
+    if (visual === 'google-system' || visual === 'ml-serving' || visual === 'agentic-system') {
       return 'nodes';
+    }
+    if (visual === 'meridian-architecture') {
+      return 'wave';
+    }
+    if (visual === 'kanji-card-architecture') {
+      return 'card';
     }
 
     // 2. Explicit user prompt topic intent
@@ -474,7 +485,10 @@
   const INSPECTOR_ALLOWED_VISUALS = new Set([
     'google-system',
     'career-timeline',
+    'agentic-system',
     'ml-serving',
+    'meridian-architecture',
+    'kanji-card-architecture',
     'meta-architecture'
   ]);
   const INSPECTOR_EMPTY_PAYLOAD_TEXT = 'Send a message to inspect the next structured turn.';
@@ -1512,22 +1526,35 @@
     meta: '2018–present',
     tablistLabel: 'Career timeline milestones',
     svgAriaLabel:
-      'Interactive horizontal career timeline of Loc Phan from Smarkets (2018 to 2020) through Google Engineering Foundations (2020 to present), Customer Support Case Management (2022 to Early 2025), and Enterprise Sales and Support Platform (2025 to present).',
-    viewBox: '0 0 660 176',
+      'Interactive career timeline of Loc Phan across two companies: Smarkets (2018 to 2020) and continuous tenure at Google (2020 to present, Software Engineer L4), containing Google Core Engineering Foundations (2020 to present) and major Google projects Customer Support Case Management (2022 to Early 2025) and Enterprise AI (2025 to present).',
+    viewBox: '0 0 660 228',
+    groups: [
+      {
+        id: 'google',
+        x: 196,
+        y: 8,
+        w: 452,
+        h: 178,
+        rx: 13,
+        label: 'GOOGLE · 2020–PRESENT · SWE (L4)',
+        sectionLabel: { text: 'MAJOR PROJECTS INSIDE GOOGLE', x: 422, y: 98 },
+        layers: ['all', 'foundations', 'case-mgmt', 'enterprise']
+      }
+    ],
     layers: [
       {
         id: 'all',
         label: 'All',
         nodes: ['smarkets', 'foundations', 'case-mgmt', 'enterprise'],
-        edges: ['seg-1', 'seg-2', 'seg-3'],
+        edges: ['smarkets-google', 'projects-flow', 'seg-1', 'seg-2', 'seg-3', 'seg-now'],
         title: 'Career progression (2018–present).',
-        desc: 'Click any milestone to inspect verified engineering highlights from Smarkets through Loc’s continuous L4 tenure at Google.'
+        desc: 'Two companies — Smarkets (2018–2020) and continuous L4 tenure at Google (2020–present), including major Google projects in Case Management and Enterprise AI.'
       },
       {
         id: 'smarkets',
         label: '2018 Smarkets',
         nodes: ['smarkets'],
-        edges: ['seg-1'],
+        edges: ['smarkets-google', 'seg-1'],
         title: 'Smarkets (May 2018–Feb 2020).',
         desc: 'Software Engineer building a cross-platform React Native app from early stages to App Store launch (0 to 9,000 users), Redux Saga live-odds WebSocket flows, Flask/React geofencing, and Django/Redis social APIs.',
         followUp: {
@@ -1537,11 +1564,11 @@
       },
       {
         id: 'foundations',
-        label: '2020 Foundations',
+        label: 'Google · Core',
         nodes: ['foundations'],
-        edges: ['seg-1', 'seg-2'],
-        title: 'Google Foundations (2020–present).',
-        desc: 'Continuous L4 tenure spanning Angular and AngularDart web apps, ground-up large-scale datastore design, zero-downtime live schema migrations, versioned Protocol Buffer RPC APIs, Python ML pipelines, and 3 a.m. on-call reliability.',
+        edges: ['smarkets-google', 'seg-2', 'seg-3', 'seg-now'],
+        title: 'Google · Core Foundations (2020–present).',
+        desc: 'Continuous L4 tenure at Google spanning Angular and AngularDart web apps, ground-up large-scale datastore design, zero-downtime live schema migrations, versioned Protocol Buffer RPC APIs, Python ML pipelines, and 3 a.m. on-call reliability.',
         followUp: {
           label: 'Ask about Google systems',
           prompt: 'What does Loc build at Google?'
@@ -1549,12 +1576,12 @@
       },
       {
         id: 'case-mgmt',
-        label: '2022 Case Mgmt',
+        label: 'Google · Case Mgmt',
         nodes: ['case-mgmt'],
-        edges: ['seg-2', 'seg-3'],
+        edges: ['projects-flow', 'seg-2'],
         mig: true,
-        title: 'Customer Support Case Management (2022–Early 2025).',
-        desc: 'Owned a multi-year database and typed RPC access migration across 10+ teams (~100 engineers), automated on-call config generation, migrated 4 production ML models via dark launches and A/B tests, and led Dart null-safety to 100%.',
+        title: 'Google · Customer Support Case Management (2022–Early 2025).',
+        desc: 'Major project inside Google: owned a multi-year database and typed RPC access migration across 10+ teams (~100 engineers), automated on-call config generation, migrated 4 production ML models via dark launches and A/B tests, and led Dart null-safety to 100%.',
         followUp: {
           label: 'Ask about the DB migration',
           prompt: 'How did Loc lead the database and RPC migration at Google?'
@@ -1562,47 +1589,182 @@
       },
       {
         id: 'enterprise',
-        label: '2025 Enterprise AI',
+        label: 'Google · Enterprise AI',
         nodes: ['enterprise'],
-        edges: ['seg-3'],
-        title: 'Enterprise Sales & Support Platform (2025–present).',
-        desc: 'Building an externally customer-facing agentic system reaching millions of customers, authoring partner-tool SKILLs, and shipping end-to-end Two-Tower ML + LLM recommendation serving, A/B experimentation, and Admin bulk import APIs.',
-        followUp: {
-          label: 'Ask about ML & agentic work',
-          prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?"
-        }
+        edges: ['projects-flow', 'seg-3', 'seg-now'],
+        title: 'Google · Enterprise Sales & Support Platform (2025–present).',
+        desc: 'Major project inside Google: building an externally customer-facing agentic system reaching millions of customers, authoring partner-tool SKILLs, and shipping end-to-end Two-Tower ML + LLM recommendation serving, A/B experimentation, and Admin bulk import APIs.',
+        followUps: [
+          {
+            label: 'Ask about Agentic & SKILLs',
+            prompt: "Tell me about Loc's agentic design and SKILLs work at Google."
+          },
+          {
+            label: 'Ask about Two-Tower ML',
+            prompt: "How does Loc's Two-Tower ML and LLM recommendation serving work?"
+          }
+        ]
       }
     ],
     edges: [
-      { id: 'seg-1', d: 'M85 142 H249' },
-      { id: 'seg-2', d: 'M249 142 H415' },
-      { id: 'seg-3', d: 'M415 142 H577' }
+      { id: 'smarkets-google', d: 'M156 97 H196', label: '2020', lx: 176, ly: 88, anchor: 'middle' },
+      { id: 'projects-flow', d: 'M410 141 H434' },
+      { id: 'seg-1', d: 'M84 206 H212' },
+      { id: 'seg-2', d: 'M212 206 H309' },
+      { id: 'seg-3', d: 'M309 206 H535' },
+      { id: 'seg-now', d: 'M535 206 H636', dash: true }
     ],
     nodes: [
-      { id: 'smarkets', x: 14, y: 18, w: 142, h: 86, tag: '2018–2020', label: 'Smarkets', sub: 'React Native · APIs', dotY: 142, layerId: 'smarkets' },
-      { id: 'foundations', x: 176, y: 18, w: 146, h: 86, tag: '2020–present', label: 'Google Core', sub: 'Angular · SQL · RPC', dotY: 142, layerId: 'foundations' },
-      { id: 'case-mgmt', x: 342, y: 18, w: 146, h: 86, tag: '2022–Early 2025', label: 'Case Mgmt', sub: 'DB Migration · ML', dotY: 142, layerId: 'case-mgmt' },
-      { id: 'enterprise', x: 508, y: 18, w: 138, h: 86, tag: '2025–present', label: 'Enterprise AI', sub: 'Agentic · Two-Tower', dotY: 142, layerId: 'enterprise' }
+      {
+        id: 'smarkets',
+        x: 12,
+        y: 57,
+        w: 144,
+        h: 80,
+        tag: '2018–2020',
+        label: 'Smarkets',
+        sub: 'React Native · APIs',
+        dotY: 206,
+        dotLabel: '2018',
+        layerId: 'smarkets'
+      },
+      {
+        id: 'foundations',
+        x: 208,
+        y: 36,
+        w: 428,
+        h: 48,
+        layout: 'banner',
+        tag: '2020–present · ONGOING',
+        label: 'Core Foundations',
+        sub: 'Angular · SQL · RPC · ML',
+        dotX: 212,
+        stemFromY: 186,
+        dotY: 206,
+        dotLabel: '2020',
+        layerId: 'foundations'
+      },
+      {
+        id: 'case-mgmt',
+        x: 208,
+        y: 106,
+        w: 202,
+        h: 70,
+        tag: '2022–Early 2025',
+        label: 'Case Management',
+        sub: 'DB Migration · RPC · ML',
+        dotY: 206,
+        dotLabel: '2022',
+        layerId: 'case-mgmt'
+      },
+      {
+        id: 'enterprise',
+        x: 434,
+        y: 106,
+        w: 202,
+        h: 70,
+        tag: '2025–present',
+        label: 'Enterprise AI',
+        sub: 'Agentic · Two-Tower · LLM',
+        dotY: 206,
+        dotLabel: '2025',
+        layerId: 'enterprise'
+      }
+    ]
+  };
+
+  const AGENTIC_SYSTEM_SPEC = {
+    visualId: 'agentic-system',
+    extraClass: 'sysmap--stacked sysmap--agentic',
+    kicker: 'GOOGLE · AGENTIC SYSTEM & SKILLS',
+    meta: 'Q4 2026–present',
+    tablistLabel: 'Agentic system and SKILLs components',
+    svgAriaLabel:
+      'Interactive architecture diagram of Loc’s customer-facing agentic system at Google: an external Customer Query enters the Agentic Orchestrator and Authored SKILLs, which gather live information and data from Partner-Team Tools and fetch Help Center Articles to synthesize the answer users need.',
+    viewBox: '0 0 660 242',
+    layers: [
+      {
+        id: 'all',
+        label: 'All',
+        nodes: ['customer', 'skills', 'partner-tools', 'help-center', 'answer'],
+        edges: ['customer-skills', 'skills-tools', 'skills-docs', 'skills-answer'],
+        title: 'Customer-facing agentic system & SKILLs.',
+        desc: 'Click any component to trace how authored SKILLs gather live partner-team tool data and fetch help center articles to synthesize answers for millions of customers.'
+      },
+      {
+        id: 'customer',
+        label: '01 Query',
+        nodes: ['customer'],
+        edges: ['customer-skills'],
+        title: 'External Customer Query.',
+        desc: 'Externally customer-facing agentic system on Google’s Enterprise Sales & Support Platform, reaching millions of customers.'
+      },
+      {
+        id: 'skills',
+        label: '02 SKILLs',
+        nodes: ['customer', 'skills'],
+        edges: ['customer-skills', 'skills-tools', 'skills-docs'],
+        title: 'Agentic Orchestrator & Authored SKILLs.',
+        desc: 'Authoring SKILLs that coordinate retrieval and tool execution across partner-team data sources and help center documentation.'
+      },
+      {
+        id: 'partner-tools',
+        label: '03 Partner Tools',
+        nodes: ['skills', 'partner-tools'],
+        edges: ['skills-tools'],
+        title: 'Partner-Team Tools.',
+        desc: 'Authored SKILLs gather live information and data from partner-team tools so customer answers reflect up-to-date context.'
+      },
+      {
+        id: 'help-center',
+        label: '04 Help Center',
+        nodes: ['skills', 'help-center'],
+        edges: ['skills-docs'],
+        title: 'Help Center Articles.',
+        desc: 'Authored SKILLs fetch relevant help center documentation alongside live tool data to ground each response.'
+      },
+      {
+        id: 'answer',
+        label: '05 Synthesis',
+        nodes: ['skills', 'partner-tools', 'help-center', 'answer'],
+        edges: ['skills-tools', 'skills-docs', 'skills-answer'],
+        mig: true,
+        title: 'Synthesized Answer.',
+        desc: 'Combines live partner-team tool data and fetched help center articles through authored SKILLs to deliver the answer users need.'
+      }
+    ],
+    edges: [
+      { id: 'customer-skills', d: 'M192 56 H230', label: 'query', lx: 211, ly: 46, anchor: 'middle' },
+      { id: 'skills-tools', d: 'M296 90 C296 122 179 118 179 152', label: 'tool data', lx: 214, ly: 120, anchor: 'end' },
+      { id: 'skills-docs', d: 'M364 90 C364 122 481 118 481 152', label: 'help articles', lx: 446, ly: 120, anchor: 'start' },
+      { id: 'skills-answer', d: 'M430 56 H468', label: 'reply', lx: 449, ly: 46, anchor: 'middle' }
+    ],
+    nodes: [
+      { id: 'customer', x: 14, y: 22, w: 178, h: 68, tag: '01 ENTRY', label: 'Customer Query', sub: 'millions of customers', layerId: 'customer' },
+      { id: 'skills', x: 230, y: 22, w: 200, h: 68, tag: '02 AGENTIC', label: 'Agentic SKILLs', sub: 'orchestrate & synthesize', layerId: 'skills' },
+      { id: 'answer', x: 468, y: 22, w: 178, h: 68, tag: '05 OUTPUT', label: 'Synthesized Answer', sub: 'what users need', layerId: 'answer' },
+      { id: 'partner-tools', x: 56, y: 152, w: 246, h: 68, tag: '03 LIVE DATA', label: 'Partner-Team Tools', sub: 'live info & data', layerId: 'partner-tools' },
+      { id: 'help-center', x: 358, y: 152, w: 246, h: 68, tag: '04 DOCS', label: 'Help Center Articles', sub: 'support documentation', layerId: 'help-center' }
     ]
   };
 
   const ML_SERVING_SPEC = {
     visualId: 'ml-serving',
     extraClass: 'sysmap--stacked sysmap--ml',
-    kicker: 'APPLIED AI · ML SERVING PIPELINE',
-    meta: 'End-to-end live inference',
+    kicker: 'GOOGLE · ML RECOMMENDATION SERVING',
+    meta: 'Two-Tower + KNN live serving',
     tablistLabel: 'ML serving pipeline stages',
     svgAriaLabel:
       'Interactive end-to-end ML serving pipeline: Unstructured Query flows into LLM Query Extraction and Semantic Search, then Two-Tower Item Embeddings and Live Multi-Service Feature Fetching, then KNN Ranking, and finally Staged Percentage Rollouts, Telemetry, and A/B Experimentation.',
-    viewBox: '0 0 660 246',
+    viewBox: '0 0 660 254',
     layers: [
       {
         id: 'all',
         label: 'All',
         nodes: ['query', 'llm', 'twotower', 'knn', 'rollout'],
         edges: ['query-llm', 'llm-twotower', 'twotower-knn', 'knn-rollout', 'rollout-feedback'],
-        title: 'End-to-end ML & LLM serving.',
-        desc: 'Click any stage to inspect how unstructured customer communications move through query extraction, Two-Tower embeddings, KNN ranking, and staged A/B rollouts.'
+        title: 'End-to-end ML & LLM recommendation serving.',
+        desc: 'Click any stage to inspect how unstructured customer communications move through LLM query extraction, Two-Tower embeddings, KNN ranking, and staged A/B rollouts.'
       },
       {
         id: 'query',
@@ -1618,7 +1780,7 @@
         nodes: ['query', 'llm'],
         edges: ['query-llm', 'llm-twotower'],
         title: 'LLM Query Extraction & Semantic Search.',
-        desc: 'Extracts structured intent and runs semantic search over unstructured customer communications so downstream retrieval operates on clean signals.'
+        desc: 'Runs LLM query extraction and semantic search over unstructured customer communications so downstream retrieval operates on clean signals.'
       },
       {
         id: 'twotower',
@@ -1649,9 +1811,9 @@
     edges: [
       { id: 'query-llm', d: 'M202 58 H236', label: 'extract', lx: 219, ly: 16, anchor: 'middle' },
       { id: 'llm-twotower', d: 'M424 58 H458', label: 'semantic', lx: 441, ly: 16, anchor: 'middle' },
-      { id: 'twotower-knn', d: 'M551 90 C551 122 230 112 230 144', label: 'embed + fetch', lx: 392, ly: 118, anchor: 'middle' },
+      { id: 'twotower-knn', d: 'M551 90 C551 122 230 112 230 144', label: 'embed + fetch', lx: 392, ly: 108, anchor: 'middle' },
       { id: 'knn-rollout', d: 'M330 176 H384', label: 'ranked', lx: 357, ly: 168, anchor: 'middle' },
-      { id: 'rollout-feedback', d: 'M510 208 C510 236 64 236 64 90', dash: true, label: 'telemetry & A/B feedback', lx: 280, ly: 229, anchor: 'middle' }
+      { id: 'rollout-feedback', d: 'M510 208 C510 232 470 232 280 232 C100 232 64 232 64 176 V90', dash: true, label: 'telemetry & A/B feedback', lx: 280, ly: 247, anchor: 'middle' }
     ],
     nodes: [
       { id: 'query', x: 16, y: 26, w: 186, h: 64, tag: '01', label: 'Unstructured Query', sub: 'customer comms', layerId: 'query' },
@@ -1659,6 +1821,137 @@
       { id: 'twotower', x: 458, y: 26, w: 186, h: 64, tag: '03', label: 'Two-Tower & Features', sub: 'embeddings + live fetch', layerId: 'twotower' },
       { id: 'knn', x: 130, y: 144, w: 200, h: 64, tag: '04', label: 'KNN Ranking', sub: 'real-time scoring', layerId: 'knn' },
       { id: 'rollout', x: 384, y: 144, w: 252, h: 64, tag: '05', label: 'Rollouts, Telemetry & A/B', sub: 'staged % launch', layerId: 'rollout' }
+    ]
+  };
+
+  const MERIDIAN_ARCH_SPEC = {
+    visualId: 'meridian-architecture',
+    extraClass: 'sysmap--stacked sysmap--meridian',
+    kicker: 'MERIDIAN · ARCHITECTURE',
+    meta: 'meridianstock.app',
+    tablistLabel: 'Meridian architecture layers',
+    svgAriaLabel:
+      'Interactive architecture diagram of Meridian: a SvelteKit SPA with hand-rolled SVG charts calls thin server API routes that normalize and cache public market data, pairs with pure Vitest-tested Signal Read domain logic, and supports optional Identity Platform and Cloud Firestore accounts and watchlists.',
+    viewBox: '0 0 660 236',
+    layers: [
+      {
+        id: 'all',
+        label: 'All',
+        nodes: ['spa', 'api', 'domain', 'accounts'],
+        edges: ['spa-api', 'spa-domain', 'api-domain', 'api-accounts'],
+        title: 'How Meridian is built.',
+        desc: 'Click any layer to inspect the SvelteKit SPA and hand-rolled SVG UI, thin public-data server API routes, pure Signal Read domain logic, and optional accounts.'
+      },
+      {
+        id: 'spa',
+        label: '01 SvelteKit UI',
+        nodes: ['spa'],
+        edges: ['spa-api', 'spa-domain'],
+        title: 'SvelteKit SPA & Hand-Rolled SVG UI.',
+        desc: 'Built with SvelteKit (Svelte 5 runes), TypeScript, and Vite on adapter-node — rendering live quotes, option chain, market map, screener, and macro views with hand-rolled SVG over CSS tokens.'
+      },
+      {
+        id: 'api',
+        label: '02 API Routes',
+        nodes: ['spa', 'api'],
+        edges: ['spa-api', 'api-domain', 'api-accounts'],
+        title: 'Thin Server API Routes (src/routes/api/).',
+        desc: 'Fetches, normalizes, caches, and composes real public market data from Nasdaq, SEC EDGAR XBRL, State Street, Federal Reserve, US Treasury, CNN, Stocktwits, GDELT, and Wikidata/Wikipedia — no simulated figures or user API keys required.'
+      },
+      {
+        id: 'domain',
+        label: '03 Signal Read',
+        nodes: ['spa', 'domain'],
+        edges: ['spa-domain', 'api-domain'],
+        mig: true,
+        title: 'Pure Domain Logic (src/lib/domain/).',
+        desc: 'Free of Svelte imports and unit-tested with Vitest; reduces 11 independent per-symbol checks into one plain-English Signal Read stance and conviction count, showing missing upstream values as an em dash (never zero).'
+      },
+      {
+        id: 'accounts',
+        label: '04 Watchlists',
+        nodes: ['api', 'accounts'],
+        edges: ['api-accounts'],
+        title: 'Optional Accounts & Watchlists.',
+        desc: 'Optional user accounts and personal watchlists run on Identity Platform and Cloud Firestore.'
+      }
+    ],
+    edges: [
+      { id: 'spa-api', d: 'M284 60 H376', label: 'API routes', lx: 330, ly: 50, anchor: 'middle' },
+      { id: 'spa-domain', d: 'M151 96 V146', label: 'Signal Read', lx: 159, ly: 125 },
+      { id: 'api-domain', d: 'M376 80 C354 142 332 182 284 182', dash: true, label: 'public feeds', lx: 334, ly: 122, anchor: 'end' },
+      { id: 'api-accounts', d: 'M509 96 V146', label: 'watchlists', lx: 517, ly: 125 }
+    ],
+    nodes: [
+      { id: 'spa', x: 18, y: 24, w: 266, h: 72, tag: '01 FRONTEND', label: 'SvelteKit SPA & SVG UI', sub: 'Svelte 5 runes · adapter-node', layerId: 'spa' },
+      { id: 'api', x: 376, y: 24, w: 266, h: 72, tag: '02 SERVER ROUTES', label: 'Thin Server API Routes', sub: 'src/routes/api · public feeds', layerId: 'api' },
+      { id: 'domain', x: 18, y: 146, w: 266, h: 72, tag: '03 DOMAIN LOGIC', label: 'Pure Domain & Signal Read', sub: '11 checks · Vitest · em dash', layerId: 'domain' },
+      { id: 'accounts', x: 376, y: 146, w: 266, h: 72, tag: '04 OPTIONAL AUTH', label: 'Accounts & Watchlists', sub: 'Identity Platform · Firestore', layerId: 'accounts' }
+    ]
+  };
+
+  const KANJI_CARD_ARCH_SPEC = {
+    visualId: 'kanji-card-architecture',
+    extraClass: 'sysmap--stacked sysmap--kanji',
+    kicker: 'KANJI CARD · ARCHITECTURE',
+    meta: 'kanjicard.app',
+    tablistLabel: 'Kanji Card architecture stages',
+    svgAriaLabel:
+      'Interactive architecture diagram of Kanji Card: Open Datasets feed an offline deterministic Python pipeline that compiles 2,524 kanji and 263 kana slots into 24 on-demand JS deck files loaded by a zero-build vanilla JS and CSS 3D static web app on GitHub Pages behind Cloudflare DNS.',
+    viewBox: '0 0 660 236',
+    layers: [
+      {
+        id: 'all',
+        label: 'All',
+        nodes: ['datasets', 'pipeline', 'decks', 'webapp'],
+        edges: ['datasets-pipeline', 'pipeline-decks', 'decks-webapp'],
+        title: 'How Kanji Card is built.',
+        desc: 'Click any stage to trace how open Japanese datasets are compiled offline by Python into 24 on-demand JS deck files for a zero-build vanilla JS and CSS 3D web app.'
+      },
+      {
+        id: 'datasets',
+        label: '01 Open Data',
+        nodes: ['datasets'],
+        edges: ['datasets-pipeline'],
+        title: 'Open Datasets.',
+        desc: 'Sources Japanese language and stroke-order data from KANJIDIC2, JMdict, KanjiVG stroke paths, and JLPT/WaniKani lists.'
+      },
+      {
+        id: 'pipeline',
+        label: '02 Python Build',
+        nodes: ['datasets', 'pipeline'],
+        edges: ['datasets-pipeline', 'pipeline-decks'],
+        title: 'Offline Deterministic Python Pipeline.',
+        desc: 'tools/build_cards.py and tools/build_kana.py deterministically compile 2,524 kanji across JLPT N5–N1 plus 263 kana slots across hiragana and katakana.'
+      },
+      {
+        id: 'decks',
+        label: '03 24 JS Decks',
+        nodes: ['pipeline', 'decks'],
+        edges: ['pipeline-decks', 'decks-webapp'],
+        mig: true,
+        title: '24 On-Demand JS Deck Files.',
+        desc: 'Decks are split into 24 small per-deck JS files (~3–100 KB gzipped each) loaded on demand via <script> tags so the app even runs directly from file://.'
+      },
+      {
+        id: 'webapp',
+        label: '04 Static App',
+        nodes: ['decks', 'webapp'],
+        edges: ['decks-webapp'],
+        title: 'Zero-Build Static Web App.',
+        desc: 'Zero-build, zero-server web app in vanilla JavaScript, HTML <template> elements, and CSS 3D measured from a physical reference card so every card scales as one drawing; hosted on GitHub Pages behind Cloudflare DNS.'
+      }
+    ],
+    edges: [
+      { id: 'datasets-pipeline', d: 'M284 60 H376', label: 'compile', lx: 330, ly: 50, anchor: 'middle' },
+      { id: 'pipeline-decks', d: 'M509 96 V146', label: '2,524 kanji', lx: 517, ly: 125 },
+      { id: 'decks-webapp', d: 'M376 182 H284', label: 'on demand', lx: 330, ly: 172, anchor: 'middle' }
+    ],
+    nodes: [
+      { id: 'datasets', x: 18, y: 24, w: 266, h: 72, tag: '01 OPEN DATA', label: 'Open Datasets', sub: 'KANJIDIC2 · JMdict · KanjiVG', layerId: 'datasets' },
+      { id: 'pipeline', x: 376, y: 24, w: 266, h: 72, tag: '02 OFFLINE BUILD', label: 'Deterministic Python Pipeline', sub: 'build_cards.py · build_kana.py', layerId: 'pipeline' },
+      { id: 'decks', x: 376, y: 146, w: 266, h: 72, tag: '03 ON-DEMAND DECKS', label: '24 Per-Deck JS Files', sub: '~3–100 KB gz · file:// ready', layerId: 'decks' },
+      { id: 'webapp', x: 18, y: 146, w: 266, h: 72, tag: '04 ZERO-BUILD APP', label: 'Static Vanilla JS & CSS 3D', sub: 'GitHub Pages · Cloudflare DNS', layerId: 'webapp' }
     ]
   };
 
@@ -1715,15 +2008,15 @@
       }
     ],
     edges: [
-      { id: 'canvas-api', d: 'M294 59 H366', label: 'POST /api/chat', lx: 330, ly: 50, anchor: 'middle' },
-      { id: 'api-data', d: 'M504 94 V142', label: 'flagged turns', lx: 512, ly: 122 },
-      { id: 'edd-api', d: 'M294 177 C332 177 332 76 366 76', dash: true, label: 'pre-release', lx: 330, ly: 132, anchor: 'middle' }
+      { id: 'canvas-api', d: 'M278 59 H382', label: 'POST /api/chat', lx: 330, ly: 50, anchor: 'middle' },
+      { id: 'api-data', d: 'M512 94 V142', label: 'flagged turns', lx: 520, ly: 122 },
+      { id: 'edd-api', d: 'M278 177 C344 177 352 78 382 78', dash: true, label: 'pre-release', lx: 336, ly: 122, anchor: 'end' }
     ],
     nodes: [
-      { id: 'canvas', x: 18, y: 24, w: 276, h: 70, tag: '01 FRONTEND', label: '6,600-Dot 3D Canvas', sub: 'Vanilla JS · #030407', layerId: 'canvas' },
-      { id: 'api', x: 366, y: 24, w: 276, h: 70, tag: '02 CLOUD RUN', label: 'API & Guardrails', sub: 'Express · TS · Zod · limits', layerId: 'api' },
-      { id: 'data', x: 366, y: 142, w: 276, h: 70, tag: '03 PERSISTENCE', label: 'Firestore & Auth /admin', sub: 'flagged sessions · inbox', layerId: 'data' },
-      { id: 'edd', x: 18, y: 142, w: 276, h: 70, tag: '04 QUALITY GATE', label: '2-Tier EDD Eval Gate', sub: 'hard gates · rubric >= 4.0', layerId: 'edd' }
+      { id: 'canvas', x: 18, y: 24, w: 260, h: 70, tag: '01 FRONTEND', label: '6,600-Dot 3D Canvas', sub: 'Vanilla JS · #030407', layerId: 'canvas' },
+      { id: 'api', x: 382, y: 24, w: 260, h: 70, tag: '02 CLOUD RUN', label: 'API & Guardrails', sub: 'Express · TS · Zod · limits', layerId: 'api' },
+      { id: 'data', x: 382, y: 142, w: 260, h: 70, tag: '03 PERSISTENCE', label: 'Firestore & Auth /admin', sub: 'flagged sessions · inbox', layerId: 'data' },
+      { id: 'edd', x: 18, y: 142, w: 260, h: 70, tag: '04 QUALITY GATE', label: '2-Tier EDD Eval Gate', sub: 'hard gates · rubric >= 4.0', layerId: 'edd' }
     ]
   };
 
@@ -1769,6 +2062,53 @@
       'aria-label': spec.svgAriaLabel
     });
 
+    const groupEls = [];
+    for (const group of spec.groups || []) {
+      const g = createSvgEl('g', {
+        class: 'sysmap-group',
+        'data-group': group.id
+      });
+      g.appendChild(
+        createSvgEl('rect', {
+          class: 'g-box',
+          x: group.x,
+          y: group.y,
+          width: group.w,
+          height: group.h,
+          rx: typeof group.rx === 'number' ? group.rx : 13
+        })
+      );
+      if (group.label) {
+        g.appendChild(
+          createSvgEl(
+            'text',
+            {
+              class: 'g-title',
+              x: group.x + 14,
+              y: group.y + 18
+            },
+            group.label
+          )
+        );
+      }
+      if (group.sectionLabel) {
+        g.appendChild(
+          createSvgEl(
+            'text',
+            {
+              class: 'g-section',
+              x: group.sectionLabel.x,
+              y: group.sectionLabel.y,
+              'text-anchor': 'middle'
+            },
+            group.sectionLabel.text
+          )
+        );
+      }
+      svg.appendChild(g);
+      groupEls.push({ el: g, layers: group.layers || [] });
+    }
+
     const edgeEls = [];
     for (const edge of spec.edges) {
       const g = createSvgEl('g', { class: 'edge', 'data-edge': edge.id });
@@ -1797,8 +2137,9 @@
 
     const nodeEls = [];
     for (const node of spec.nodes) {
+      const isBanner = node.layout === 'banner';
       const g = createSvgEl('g', {
-        class: 'node',
+        class: isBanner ? 'node node--banner' : 'node',
         'data-node': node.id,
         'data-layer': node.layerId,
         role: 'button',
@@ -1806,17 +2147,32 @@
         'aria-label': `Inspect ${node.label}`
       });
       if (typeof node.dotY === 'number') {
-        const cx = node.x + node.w / 2;
+        const cx = typeof node.dotX === 'number' ? node.dotX : node.x + node.w / 2;
+        const stemStartY = typeof node.stemFromY === 'number' ? node.stemFromY : node.y + node.h;
         g.appendChild(
           createSvgEl('line', {
             class: 'edge-base',
             x1: cx,
-            y1: node.y + node.h,
+            y1: stemStartY,
             x2: cx,
             y2: node.dotY - 6
           })
         );
         g.appendChild(createSvgEl('circle', { class: 't-dot', cx, cy: node.dotY, r: 5.5 }));
+        if (node.dotLabel) {
+          g.appendChild(
+            createSvgEl(
+              'text',
+              {
+                class: 't-year',
+                x: cx,
+                y: node.dotY + 17,
+                'text-anchor': 'middle'
+              },
+              node.dotLabel
+            )
+          );
+        }
       }
       g.appendChild(
         createSvgEl('rect', {
@@ -1825,39 +2181,74 @@
           y: node.y,
           width: node.w,
           height: node.h,
-          rx: 10
+          rx: isBanner ? 9 : 10
         })
       );
       if (node.tag) {
-        g.appendChild(createSvgEl('text', { class: 'n-tag', x: node.x + 11, y: node.y + 18 }, node.tag));
+        g.appendChild(
+          createSvgEl(
+            'text',
+            { class: 'n-tag', x: node.x + (isBanner ? 12 : 11), y: node.y + (isBanner ? 16 : 18) },
+            node.tag
+          )
+        );
       }
-      const centerX = node.x + node.w / 2;
-      const labelY = node.sub ? node.y + (node.tag ? 40 : 32) : node.y + node.h / 2 + 5;
-      g.appendChild(
-        createSvgEl(
-          'text',
-          {
-            class: 'n-label',
-            x: centerX,
-            y: labelY,
-            'text-anchor': 'middle'
-          },
-          node.label
-        )
-      );
-      if (node.sub) {
+      if (isBanner) {
         g.appendChild(
           createSvgEl(
             'text',
             {
-              class: 'n-sub',
-              x: centerX,
-              y: labelY + 18,
-              'text-anchor': 'middle'
+              class: 'n-label',
+              x: node.x + 12,
+              y: node.y + 36,
+              'text-anchor': 'start'
             },
-            node.sub
+            node.label
           )
         );
+        if (node.sub) {
+          g.appendChild(
+            createSvgEl(
+              'text',
+              {
+                class: 'n-sub',
+                x: node.x + node.w - 12,
+                y: node.y + 35,
+                'text-anchor': 'end'
+              },
+              node.sub
+            )
+          );
+        }
+      } else {
+        const centerX = node.x + node.w / 2;
+        const labelY = node.sub ? node.y + (node.tag ? 40 : 32) : node.y + node.h / 2 + 5;
+        g.appendChild(
+          createSvgEl(
+            'text',
+            {
+              class: 'n-label',
+              x: centerX,
+              y: labelY,
+              'text-anchor': 'middle'
+            },
+            node.label
+          )
+        );
+        if (node.sub) {
+          g.appendChild(
+            createSvgEl(
+              'text',
+              {
+                class: 'n-sub',
+                x: centerX,
+                y: labelY + 18,
+                'text-anchor': 'middle'
+              },
+              node.sub
+            )
+          );
+        }
       }
       svg.appendChild(g);
       nodeEls.push(g);
@@ -1874,7 +2265,7 @@
 
     figure.appendChild(body);
 
-    let activeFollowUpBtn = null;
+    let activeFollowUpBtns = [];
 
     function setLayer(layerId) {
       const layer = spec.layers.find((item) => item.id === layerId) || spec.layers[0];
@@ -1885,6 +2276,11 @@
         const isOn = btn.dataset.layer === layer.id;
         btn.classList.toggle('is-active', isOn);
         btn.setAttribute('aria-selected', String(isOn));
+      }
+
+      for (const group of groupEls) {
+        const isOn = group.layers.includes(layer.id);
+        group.el.classList.toggle('on', isOn);
       }
 
       for (const node of nodeEls) {
@@ -1899,11 +2295,11 @@
         edge.classList.toggle('on', isOn);
       }
 
-      if (activeFollowUpBtn) {
-        const idx = visualActionButtons.indexOf(activeFollowUpBtn);
+      for (const prevBtn of activeFollowUpBtns) {
+        const idx = visualActionButtons.indexOf(prevBtn);
         if (idx >= 0) visualActionButtons.splice(idx, 1);
-        activeFollowUpBtn = null;
       }
+      activeFollowUpBtns = [];
 
       caption.textContent = '';
       const strong = document.createElement('strong');
@@ -1911,23 +2307,30 @@
       caption.appendChild(strong);
       caption.appendChild(document.createTextNode(` ${layer.desc}`));
 
-      if (layer.followUp) {
+      const followUps = Array.isArray(layer.followUps)
+        ? layer.followUps
+        : layer.followUp
+          ? [layer.followUp]
+          : [];
+      if (followUps.length > 0) {
         const actions = document.createElement('div');
         actions.className = 'sysmap__cap-actions';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sysmap__followup-btn';
-        btn.dataset.prompt = layer.followUp.prompt;
-        btn.setAttribute('data-prompt', layer.followUp.prompt);
-        btn.textContent = layer.followUp.label;
-        btn.disabled = busy;
-        btn.addEventListener('click', () => {
-          void sendPrompt(layer.followUp.prompt);
-        });
-        actions.appendChild(btn);
+        for (const item of followUps) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sysmap__followup-btn';
+          btn.dataset.prompt = item.prompt;
+          btn.setAttribute('data-prompt', item.prompt);
+          btn.textContent = item.label;
+          btn.disabled = busy;
+          btn.addEventListener('click', () => {
+            void sendPrompt(item.prompt);
+          });
+          actions.appendChild(btn);
+          activeFollowUpBtns.push(btn);
+          visualActionButtons.push(btn);
+        }
         caption.appendChild(actions);
-        activeFollowUpBtn = btn;
-        visualActionButtons.push(btn);
       }
     }
 
@@ -1962,8 +2365,17 @@
     if (visual === 'career-timeline') {
       return renderInteractiveDiagram(CAREER_TIMELINE_SPEC);
     }
+    if (visual === 'agentic-system') {
+      return renderInteractiveDiagram(AGENTIC_SYSTEM_SPEC);
+    }
     if (visual === 'ml-serving') {
       return renderInteractiveDiagram(ML_SERVING_SPEC);
+    }
+    if (visual === 'meridian-architecture') {
+      return renderInteractiveDiagram(MERIDIAN_ARCH_SPEC);
+    }
+    if (visual === 'kanji-card-architecture') {
+      return renderInteractiveDiagram(KANJI_CARD_ARCH_SPEC);
     }
     if (visual === 'meta-architecture') {
       return renderInteractiveDiagram(META_ARCH_SPEC);
