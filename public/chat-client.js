@@ -63,10 +63,12 @@
         prompt: 'How is Kanji Card built?'
       };
     }
-    if (
-      /portfolio-ai|interactive ai portfolio|\bai portfolio\b/i.test(title) ||
-      isAiPortfolioSelfUrl(url)
-    ) {
+    const isClassicPortfolioTitle = /\bclassic\s+portfolio\b/i.test(title);
+    const isAiPortfolioTitle =
+      !isClassicPortfolioTitle &&
+      (/portfolio-ai|interactive ai portfolio|\bai portfolio\b/i.test(title) ||
+        (isAiPortfolioSelfUrl(url) && /\bportfolio\b/i.test(title)));
+    if (isAiPortfolioTitle) {
       return {
         id: 'portfolio-ai',
         label: "Ask how it's built",

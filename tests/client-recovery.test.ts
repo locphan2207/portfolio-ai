@@ -826,6 +826,27 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
     helpers.getFeaturedProjectAction({ title: 'Portfolio', url: 'https://loc-phan.com.evil.example/' }),
     null,
   );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Enterprise Sales & Support Platform',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Case Management Migration',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({
+      title: 'Classic Portfolio',
+      url: 'https://loc-phan.com/',
+    }),
+    null,
+  );
 
   const sanitized = helpers.sanitizeFollowUpChips([
     '  How is Meridian\nbuilt? ',
