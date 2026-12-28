@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1087,6 +1088,36 @@ test('CSP headers, /static -> /static/ 301 redirect, and www.loc-phan.com -> loc
     assert.equal(staticHeadRedirect.statusCode, 301);
     assert.equal(staticHeadRedirect.headers.location, '/static/');
 
+    // 3b. /portfolio and /portfolio/ -> /static/ 301 redirects preserve query strings and security headers
+    const portfolioRedirect = await rawHttpRequest(port, 'GET', '/portfolio');
+    assert.equal(portfolioRedirect.statusCode, 301);
+    assert.equal(portfolioRedirect.headers.location, '/static/');
+    assert.equal(portfolioRedirect.headers['x-content-type-options'], 'nosniff');
+
+    const portfolioSlashRedirect = await rawHttpRequest(port, 'GET', '/portfolio/');
+    assert.equal(portfolioSlashRedirect.statusCode, 301);
+    assert.equal(portfolioSlashRedirect.headers.location, '/static/');
+    assert.equal(portfolioSlashRedirect.headers['x-content-type-options'], 'nosniff');
+
+    const portfolioHeadRedirect = await rawHttpRequest(port, 'HEAD', '/portfolio');
+    assert.equal(portfolioHeadRedirect.statusCode, 301);
+    assert.equal(portfolioHeadRedirect.headers.location, '/static/');
+
+    const portfolioSlashHeadRedirect = await rawHttpRequest(port, 'HEAD', '/portfolio/');
+    assert.equal(portfolioSlashHeadRedirect.statusCode, 301);
+    assert.equal(portfolioSlashHeadRedirect.headers.location, '/static/');
+
+    const portfolioQueryRedirect = await rawHttpRequest(port, 'GET', '/portfolio?ref=gh');
+    assert.equal(portfolioQueryRedirect.statusCode, 301);
+    assert.equal(portfolioQueryRedirect.headers.location, '/static/?ref=gh');
+
+    const portfolioSlashQueryRedirect = await rawHttpRequest(port, 'GET', '/portfolio/?ref=gh');
+    assert.equal(portfolioSlashQueryRedirect.statusCode, 301);
+    assert.equal(portfolioSlashQueryRedirect.headers.location, '/static/?ref=gh');
+
+    const portfolioSubpath = await rawHttpRequest(port, 'GET', '/portfolio/unknown');
+    assert.equal(portfolioSubpath.statusCode, 404);
+
     // 4. /static/ serves static index.html with no-cache and static CSP
     const staticPage = await rawHttpRequest(port, 'GET', '/static/');
     assert.equal(staticPage.statusCode, 200);
@@ -1597,4 +1628,105 @@ test('GET /og-ai.png serves a 1200x630 PNG and / OpenGraph tags point to https:/
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Root HTML rewrites CSS/JS assets with 8-hex SHA-256 hashes, CSS/JS use no-cache with ETag/304, and non-code assets keep max-age=3600', async () => {
+  const store = new MockSessionStore();
+  const modelClient: ModelClient = {
+    configured: false,
+    async generateTurn() {
+      throw new Error('not called');
+    },
+  };
+
+  const config = makeTestConfig();
+  const app = createApp({
+    config,
+    modelClient,
+    store,
+    systemInstruction: 'Test system prompt.',
+    rateLimiter: new ChatRateLimiter({ perMinuteLimit: 20, perHourLimit: 40, dailyLimit: 100 }),
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', () => resolve());
+    server.once('error', reject);
+  });
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const publicDir = path.join(config.rootDir, 'public');
+    const assets = ['styles.css', 'sound-engine.js', 'dots-engine.js', 'chat-client.js'] as const;
+    const expectedHashes = new Map<string, string>();
+    for (const asset of assets) {
+      const hash = crypto
+        .createHash('sha256')
+        .update(fs.readFileSync(path.join(publicDir, asset)))
+        .digest('hex')
+        .slice(0, 8);
+      assert.match(hash, /^[0-9a-f]{8}$/);
+      expectedHashes.set(asset, hash);
+    }
+
+    // 1. GET / and GET /index.html return no-cache, preserve security headers, and include ?v=<8-hex>
+    for (const htmlPath of ['/', '/index.html']) {
+      const res = await fetch(`${baseUrl}${htmlPath}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-cache');
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(res.headers.get('x-frame-options'), 'DENY');
+      assert.match(res.headers.get('content-security-policy') ?? '', /default-src 'self'/);
+
+      const html = await res.text();
+      for (const asset of assets) {
+        const hash = expectedHashes.get(asset)!;
+        const escapedAsset = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        assert.match(
+          html,
+          new RegExp(`"/${escapedAsset}\\?v=${hash}"`),
+          `Expected ${htmlPath} to rewrite /${asset} with ?v=${hash}`,
+        );
+      }
+    }
+
+    // 2. public/index.html on disk stays unversioned for local static opening
+    const diskHtml = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
+    for (const asset of assets) {
+      assert.ok(diskHtml.includes(`"/${asset}"`), `Expected public/index.html on disk to keep /${asset}`);
+      assert.ok(!diskHtml.includes(`"/${asset}?v=`), `Expected public/index.html on disk not to contain ?v= for ${asset}`);
+    }
+
+    // 3. CSS and JS assets return Cache-Control: no-cache + ETag, and 304 when If-None-Match matches
+    for (const asset of ['styles.css', 'dots-engine.js', 'chat-client.js', 'sound-engine.js']) {
+      const hash = expectedHashes.get(asset)!;
+      for (const urlPath of [`/${asset}`, `/${asset}?v=${hash}`]) {
+        const res = await fetch(`${baseUrl}${urlPath}`);
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('cache-control'), 'no-cache');
+        const etag = res.headers.get('etag');
+        assert.ok(etag && etag.length > 0, `Expected ETag on ${urlPath}`);
+        await res.text();
+
+        const revalRes = await rawHttpRequest(port, 'GET', urlPath, {
+          'If-None-Match': etag,
+        });
+        assert.equal(revalRes.statusCode, 304, `Expected 304 for ${urlPath} with matching If-None-Match`);
+        assert.equal(revalRes.headers['cache-control'], 'no-cache');
+      }
+    }
+
+    // 4. Non-code static assets keep Cache-Control: public, max-age=3600
+    for (const staticAsset of ['/og-ai.png', '/robots.txt']) {
+      const res = await fetch(`${baseUrl}${staticAsset}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'public, max-age=3600');
+      await res.arrayBuffer();
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 

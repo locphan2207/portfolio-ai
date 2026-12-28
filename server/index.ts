@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
@@ -66,6 +67,42 @@ function hasValidCronSecret(req: Request, expectedSecret: string | null): boolea
 
 const CANONICAL_HOST = 'loc-phan.com';
 const WWW_HOST = `www.${CANONICAL_HOST}`;
+
+const ROOT_VERSIONED_ASSETS = [
+  'styles.css',
+  'sound-engine.js',
+  'dots-engine.js',
+  'chat-client.js',
+] as const;
+
+const NO_CACHE_EXTENSIONS = new Set(['.html', '.css', '.js']);
+
+function buildVersionedIndexHtml(publicDir: string): string | null {
+  const indexPath = path.join(publicDir, 'index.html');
+  let html: string;
+  try {
+    html = fs.readFileSync(indexPath, 'utf8');
+  } catch {
+    return null;
+  }
+
+  for (const asset of ROOT_VERSIONED_ASSETS) {
+    const assetPath = path.join(publicDir, asset);
+    try {
+      const content = fs.readFileSync(assetPath);
+      const hash = crypto.createHash('sha256').update(content).digest('hex').slice(0, 8);
+      const escapedAsset = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      html = html.replace(
+        new RegExp(`(["'])/${escapedAsset}\\1`, 'g'),
+        `$1/${asset}?v=${hash}$1`,
+      );
+    } catch {
+      // Minimal test fixtures may omit root assets; leave reference untouched.
+    }
+  }
+
+  return html;
+}
 
 const ROOT_CSP = [
   "default-src 'self'",
@@ -440,6 +477,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
   });
 
   const publicDir = path.join(config.rootDir, 'public');
+  const versionedIndexHtml = buildVersionedIndexHtml(publicDir);
+  if (versionedIndexHtml !== null) {
+    const sendVersionedIndex = (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('html').send(versionedIndexHtml);
+    };
+    app.get(['/', '/index.html'], sendVersionedIndex);
+  }
+
   app.get('/admin', (_req: Request, res: Response) => {
     res.sendFile(path.join(publicDir, 'admin.html'));
   });
@@ -454,12 +500,23 @@ export function createApp(options: CreateAppOptions = {}): Express {
     res.redirect(301, `/static/${search}`);
   });
 
+  app.get(['/portfolio', '/portfolio/'], (req: Request, res: Response, next: NextFunction) => {
+    if (req.path !== '/portfolio' && req.path !== '/portfolio/') {
+      next();
+      return;
+    }
+    const queryIndex = req.originalUrl.indexOf('?');
+    const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+    res.redirect(301, `/static/${search}`);
+  });
+
   app.use(
     express.static(publicDir, {
       extensions: ['html'],
       redirect: false,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) {
+        const ext = path.extname(filePath).toLowerCase();
+        if (NO_CACHE_EXTENSIONS.has(ext)) {
           res.setHeader('Cache-Control', 'no-cache');
         } else {
           res.setHeader('Cache-Control', 'public, max-age=3600');
