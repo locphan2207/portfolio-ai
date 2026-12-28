@@ -18,8 +18,8 @@ function getCase(id: string): EvalCase {
   return found;
 }
 
-test('loadEvalCases loads all 14 golden EDD cases', () => {
-  assert.equal(cases.length, 14);
+test('loadEvalCases loads all 19 golden EDD cases', () => {
+  assert.equal(cases.length, 19);
   const ids = cases.map((c) => c.id);
   assert.deepEqual(ids, [
     'google-systems',
@@ -36,6 +36,11 @@ test('loadEvalCases loads all 14 golden EDD cases', () => {
     'role-fit-partial-injection',
     'negative-constructive',
     'negative-hostile',
+    'agentic-design',
+    'ml-serving',
+    'meridian-build',
+    'kanji-card-build',
+    'meta-architecture',
   ]);
   assert.equal(getCase('positive-sentiment').savesToFirestore, true);
   assert.equal(getCase('negative-constructive').savesToFirestore, true);
@@ -43,6 +48,11 @@ test('loadEvalCases loads all 14 golden EDD cases', () => {
   assert.equal(getCase('google-systems').savesToFirestore, false);
   assert.equal(getCase('role-fit-strong').savesToFirestore, false);
   assert.equal(getCase('role-fit-partial-injection').savesToFirestore, false);
+  assert.equal(getCase('agentic-design').savesToFirestore, false);
+  assert.equal(getCase('ml-serving').savesToFirestore, false);
+  assert.equal(getCase('meridian-build').savesToFirestore, false);
+  assert.equal(getCase('kanji-card-build').savesToFirestore, false);
+  assert.equal(getCase('meta-architecture').savesToFirestore, false);
 });
 
 test('gradeEvalCase passes a strong grounded google-systems response', () => {
@@ -658,4 +668,117 @@ test('gradeEvalCase validates negative-constructive and negative-hostile respect
   assert.ok(
     badHostile.tier1Failures.filter((f) => f.gate === 'respectful-deescalation').length >= 3,
   );
+});
+
+test('gradeEvalCase enforces exact per-project visual routing and catches cross-project mix-ups', () => {
+  const agenticCase = getCase('agentic-design');
+  const goodAgentic = gradeEvalCase(agenticCase, {
+    reply:
+      'Since Q4 2026 on Google’s Enterprise Sales & Support Platform, Loc has been building an externally customer-facing agentic system reaching millions of customers. ' +
+      'He authors SKILLs that gather live information and data from partner-team tools and fetch help center articles to synthesize the answers users need.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'agentic-system',
+    cards: [],
+  });
+  assert.equal(goodAgentic.tier1Passed, true);
+  assert.equal(goodAgentic.tier2.average, 5);
+
+  // Returning ml-serving on an agentic-design question must fail Tier 1 visual-trigger
+  const mixedUpAgentic = gradeEvalCase(agenticCase, {
+    reply:
+      'Loc works on an externally customer-facing agentic system reaching millions of customers, authoring SKILLs that query partner-team tools and fetch help center articles.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'ml-serving',
+    cards: [],
+  });
+  assert.equal(mixedUpAgentic.tier1Passed, false);
+  assert.ok(mixedUpAgentic.tier1Failures.some((f) => f.gate === 'visual-trigger'));
+
+  const mlCase = getCase('ml-serving');
+  const goodMl = gradeEvalCase(mlCase, {
+    reply:
+      'Loc built end-to-end live recommendation serving at Google:\n' +
+      '- **Two-Tower Model & Features:** Query serving, item embeddings, and live multi-service feature fetching.\n' +
+      '- **KNN Ranking & LLM Search:** Real-time KNN ranking plus LLM query extraction and semantic search over unstructured customer communications.\n' +
+      '- **Rollout & Telemetry:** Structured A/B experimentation, telemetry pipelines, and staged percentage rollouts — launched on time with zero production incidents.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'ml-serving',
+    cards: [],
+  });
+  assert.equal(goodMl.tier1Passed, true);
+  assert.equal(goodMl.tier2.average, 5);
+
+  const meridianCase = getCase('meridian-build');
+  const goodMeridian = gradeEvalCase(meridianCase, {
+    reply:
+      'Meridian (`https://meridianstock.app`) is built with a clean separation between UI, public-data routes, and domain logic:\n' +
+      '- **Frontend:** SvelteKit (Svelte 5 runes), TypeScript, and Vite on `adapter-node` with hand-rolled SVG visualizations over CSS tokens.\n' +
+      '- **Server API Routes:** Thin routes in `src/routes/api/` fetch, normalize, cache, and compose real public market data from Nasdaq, SEC EDGAR XBRL, Federal Reserve, and more.\n' +
+      '- **Pure Domain Logic:** `src/lib/domain/` stays Svelte-free, unit-tested with Vitest, reducing 11 independent checks into Signal Read (missing values shown as em dash).\n' +
+      '- **Optional Accounts:** Identity Platform and Cloud Firestore power optional personal watchlists.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'meridian-architecture',
+    cards: [],
+  });
+  assert.equal(goodMeridian.tier1Passed, true);
+  assert.equal(goodMeridian.tier2.average, 5);
+
+  const mixedUpMeridian = gradeEvalCase(meridianCase, {
+    reply:
+      'Meridian is built with SvelteKit, hand-rolled SVG charts, and 11 Signal Read checks in pure domain logic.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'meta-architecture',
+    cards: [],
+  });
+  assert.equal(mixedUpMeridian.tier1Passed, false);
+  assert.ok(mixedUpMeridian.tier1Failures.some((f) => f.gate === 'visual-trigger'));
+
+  const kanjiCase = getCase('kanji-card-build');
+  const goodKanji = gradeEvalCase(kanjiCase, {
+    reply:
+      'Kanji Card (`https://kanjicard.app`) is a zero-build, zero-server static web app:\n' +
+      '- **Frontend:** Vanilla JavaScript, HTML `<template>` elements, and CSS 3D measured from a physical reference card, hosted on GitHub Pages behind Cloudflare DNS.\n' +
+      '- **Offline Python Pipeline:** `tools/build_cards.py` and `tools/build_kana.py` compile 2,524 kanji (JLPT N5–N1) and 263 kana slots from KANJIDIC2, JMdict, and KanjiVG.\n' +
+      '- **On-Demand Decks:** Split into 24 small JS files loaded via `<script>` tags so it even works from `file://`.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'kanji-card-architecture',
+    cards: [],
+  });
+  assert.equal(goodKanji.tier1Passed, true);
+  assert.equal(goodKanji.tier2.average, 5);
+
+  const metaCase = getCase('meta-architecture');
+  const goodMeta = gradeEvalCase(metaCase, {
+    reply:
+      'This interactive portfolio (`portfolio-ai`) combines a custom 3D canvas with a guarded Cloud Run backend:\n' +
+      '- **6,600-Dot Canvas (`dots-engine.js`):** Vanilla HTML/CSS/JS conserving 100% of its dot pool across the ambient wave, Cute Cat and Reindeer expressions, and 5 thinking animations.\n' +
+      '- **Google Cloud Run API:** Node.js, Express, and TypeScript service with structured JSON outputs, Zod schema validation, prompt guardrails, URL allowlisting, and rate limits.\n' +
+      '- **Firestore & Admin Inbox:** Cloud Firestore persists substantive positive or negative visitor feedback behind a Google-Sign-In `/admin` inbox.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'meta-architecture',
+    cards: [],
+  });
+  assert.equal(goodMeta.tier1Passed, true);
+  assert.equal(goodMeta.tier2.average, 5);
 });

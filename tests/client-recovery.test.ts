@@ -1110,7 +1110,7 @@ test('career-timeline visual renders 4 milestones, supports node/keyboard clicks
   assert.equal(googleGroup.classList.contains('on'), true);
   assert.match(caption?.textContent ?? '', /Google/i);
 
-  // Keyboard Enter activates Enterprise AI milestone inside Google
+  // Keyboard Enter activates Enterprise AI milestone inside Google and exposes separate Agentic & Two-Tower follow-ups
   const enterpriseNode = nodes.find((n) => n.getAttribute('data-node') === 'enterprise');
   assert.ok(enterpriseNode);
   enterpriseNode.dispatch('keydown', { key: 'Enter', preventDefault() {} });
@@ -1118,6 +1118,18 @@ test('career-timeline visual renders 4 milestones, supports node/keyboard clicks
   assert.equal(googleGroup.classList.contains('on'), true);
   assert.match(caption?.textContent ?? '', /Google/i);
   assert.match(caption?.textContent ?? '', /Two-Tower/i);
+  const enterpriseFollowUps = figure.findAll((el) => el.classList.contains('sysmap__followup-btn'));
+  assert.equal(enterpriseFollowUps.length, 2);
+  assert.equal(enterpriseFollowUps[0]?.textContent, 'Ask about Agentic & SKILLs');
+  assert.equal(
+    enterpriseFollowUps[0]?.getAttribute('data-prompt'),
+    "Tell me about Loc's agentic design and SKILLs work at Google.",
+  );
+  assert.equal(enterpriseFollowUps[1]?.textContent, 'Ask about Two-Tower ML');
+  assert.equal(
+    enterpriseFollowUps[1]?.getAttribute('data-prompt'),
+    "How does Loc's Two-Tower ML and LLM recommendation serving work?",
+  );
 
   // Switch back to Smarkets and click its contextual follow-up button
   smarketsNode.click();
@@ -1128,73 +1140,100 @@ test('career-timeline visual renders 4 milestones, supports node/keyboard clicks
   assert.equal(sentPrompts[1], 'What did Loc build at Smarkets?');
 });
 
-test('ml-serving and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
+test('agentic-system, ml-serving, meridian-architecture, kanji-card-architecture, and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
+  const visualFixtures = [
+    {
+      visual: 'agentic-system',
+      prompt: "Tell me about Loc's agentic design and SKILLs work at Google.",
+      reply: 'Here is how Loc’s customer-facing agentic system and SKILLs work.',
+      expectedNodeCount: 5,
+      clickNode: 'partner-tools',
+      expectedCaptionRegex: /partner-team tools/i,
+    },
+    {
+      visual: 'ml-serving',
+      prompt: 'How does the Two-Tower ML recommendation serving pipeline work?',
+      reply: 'Here is how the real-time ML and LLM recommendation serving pipeline works.',
+      expectedNodeCount: 5,
+      clickNode: 'knn',
+      expectedCaptionRegex: /KNN/i,
+    },
+    {
+      visual: 'meridian-architecture',
+      prompt: 'How is Meridian built?',
+      reply: 'Here is how Meridian is architected.',
+      expectedNodeCount: 4,
+      clickNode: 'domain',
+      expectedCaptionRegex: /Signal Read/i,
+    },
+    {
+      visual: 'kanji-card-architecture',
+      prompt: 'How is Kanji Card built?',
+      reply: 'Here is how Kanji Card is built.',
+      expectedNodeCount: 4,
+      clickNode: 'pipeline',
+      expectedCaptionRegex: /build_cards\.py/i,
+    },
+    {
+      visual: 'meta-architecture',
+      prompt: 'How is portfolio-ai built?',
+      reply: 'Here is how portfolio-ai is architected.',
+      expectedNodeCount: 4,
+      clickNode: 'edd',
+      expectedCaptionRegex: /EDD/i,
+    },
+  ];
   let turn = 0;
 
   const harness = createClientHarness({
     fetchImpl: async () => {
+      const fixture = visualFixtures[turn]!;
       turn += 1;
-      if (turn === 1) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            reply: 'Here is how the real-time ML and LLM recommendation serving pipeline works.',
-            emotion: 'excited',
-            cards: [],
-            visual: 'ml-serving',
-            followUps: [],
-          }),
-        };
-      }
       return {
         ok: true,
         status: 200,
         json: async () => ({
-          reply: 'Here is how portfolio-ai is architected.',
+          reply: fixture.reply,
           emotion: 'excited',
           cards: [],
-          visual: 'meta-architecture',
+          visual: fixture.visual,
           followUps: [],
         }),
       };
     },
   });
 
-  harness.submitPrompt('How does the Two-Tower ML recommendation serving pipeline work?');
-  await flushAsync(50);
-
-  const mlFig = harness.messages.findAll((el) => el.getAttribute('data-visual') === 'ml-serving')[0];
-  assert.ok(mlFig);
-  const mlNodes = mlFig.findAll((el) => el.classList.contains('node'));
-  assert.equal(mlNodes.length, 5);
-  const knnNode = mlNodes.find((n) => n.getAttribute('data-node') === 'knn');
-  assert.ok(knnNode);
-  knnNode.click();
-  assert.equal(mlFig.dataset.activeLayer, 'knn');
-  const mlCap = mlFig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
-  assert.match(mlCap?.textContent ?? '', /KNN/i);
-
-  harness.submitPrompt('How is portfolio-ai built?');
-  await flushAsync(50);
-
-  const metaFig = harness.messages.findAll(
-    (el) => el.getAttribute('data-visual') === 'meta-architecture',
-  )[0];
-  assert.ok(metaFig);
-  const metaNodes = metaFig.findAll((el) => el.classList.contains('node'));
-  assert.equal(metaNodes.length, 4);
-
   const forbiddenModelPattern = /\b(gemini|claude|gpt-?\d|llama|mistral|opus|sonnet|haiku)\b/i;
-  for (const node of metaNodes) {
-    node.click();
-    const metaCap = metaFig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
-    assert.ok((metaCap?.textContent ?? '').length > 20);
-    assert.equal(
-      forbiddenModelPattern.test(metaFig.textContent),
-      false,
-      `meta-architecture must not contain AI model names: ${metaFig.textContent}`,
-    );
+
+  for (const fixture of visualFixtures) {
+    harness.submitPrompt(fixture.prompt);
+    await flushAsync(50);
+
+    const fig = harness.messages.findAll(
+      (el) => el.getAttribute('data-visual') === fixture.visual,
+    )[0];
+    assert.ok(fig, `expected rendered figure for ${fixture.visual}`);
+
+    const nodes = fig.findAll((el) => el.classList.contains('node'));
+    assert.equal(nodes.length, fixture.expectedNodeCount, `${fixture.visual} node count`);
+
+    const targetNode = nodes.find((n) => n.getAttribute('data-node') === fixture.clickNode);
+    assert.ok(targetNode, `expected node ${fixture.clickNode} in ${fixture.visual}`);
+    targetNode.click();
+    assert.equal(fig.dataset.activeLayer, fixture.clickNode);
+    const cap = fig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
+    assert.match(cap?.textContent ?? '', fixture.expectedCaptionRegex);
+
+    for (const node of nodes) {
+      node.click();
+      const activeCap = fig.findAll((el) => el.classList.contains('sysmap__cap'))[0];
+      assert.ok((activeCap?.textContent ?? '').length > 20);
+      assert.equal(
+        forbiddenModelPattern.test(fig.textContent),
+        false,
+        `${fixture.visual} must not contain AI model names: ${fig.textContent}`,
+      );
+    }
   }
 });
 
@@ -1383,8 +1422,20 @@ test('detectCameoTopic maps Kanji Card, Meridian, and Google/distributed/ML turn
     'nodes',
   );
   assert.equal(
+    helpers.detectCameoTopic({ prompt: 'Tell me about agentic design', reply: '', visual: 'agentic-system', cards: [] }),
+    'nodes',
+  );
+  assert.equal(
     helpers.detectCameoTopic({ prompt: 'Tell me about ML serving', reply: '', visual: 'ml-serving', cards: [] }),
     'nodes',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'Tell me about this architecture', reply: '', visual: 'meridian-architecture', cards: [] }),
+    'wave',
+  );
+  assert.equal(
+    helpers.detectCameoTopic({ prompt: 'Tell me about this architecture', reply: '', visual: 'kanji-card-architecture', cards: [] }),
+    'card',
   );
   assert.equal(
     helpers.detectCameoTopic({ prompt: 'How is Kanji Card built?', reply: '', visual: null, cards: [] }),
@@ -1873,6 +1924,28 @@ test('buildSanitizedTurnTelemetry allowlists only client-visible fields and stri
   assert.equal(serialized.includes('DO NOT LEAK'), false);
   assert.equal(serialized.includes('internal-model-id'), false);
   assert.equal(serialized.includes('AIza-fake'), false);
+
+  for (const visual of [
+    'google-system',
+    'career-timeline',
+    'agentic-system',
+    'ml-serving',
+    'meridian-architecture',
+    'kanji-card-architecture',
+    'meta-architecture',
+  ]) {
+    const telemetry = helpers.buildSanitizedTurnTelemetry(
+      {
+        emotion: 'excited',
+        sentiment: 'neutral',
+        visual,
+        cards: [],
+        followUps: [],
+      },
+      120,
+    );
+    assert.equal(telemetry?.visual, visual);
+  }
 
   // Unknown emotion/sentiment/visual clamp to safe defaults
   const clamped = helpers.buildSanitizedTurnTelemetry(

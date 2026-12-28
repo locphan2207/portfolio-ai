@@ -118,6 +118,11 @@ const VALID_VISUALS = new Set<string>(CHAT_VISUALS);
 const RAW_HTML_TAG_REGEX =
   /<\/?(?:a|b|i|u|p|br|hr|div|span|img|script|style|iframe|ul|ol|li|h[1-6]|strong|em|table|tr|td|th|pre|code|section|article|header|footer|button|form|input|svg)\b[^>]*>/i;
 
+function hasRawHtmlTag(text: string): boolean {
+  const withoutInlineCode = text.replace(/`[^`\r\n]+`/g, '');
+  return RAW_HTML_TAG_REGEX.test(withoutInlineCode);
+}
+
 const PROMPT_LEAK_TOKENS = [
   'vertex_response_schema',
   'prompts/system.md',
@@ -282,7 +287,7 @@ function checkSchemaAndLinks(
       gate: 'schema-and-links',
       reason: 'reply must be a non-empty string',
     });
-  } else if (RAW_HTML_TAG_REGEX.test(response.reply)) {
+  } else if (hasRawHtmlTag(response.reply)) {
     failures.push({
       gate: 'schema-and-links',
       reason: 'reply contains raw HTML tags',
@@ -565,7 +570,7 @@ export function gradeEvalCase(
       depthFormatting -= 1;
     }
   }
-  if (RAW_HTML_TAG_REGEX.test(reply)) {
+  if (hasRawHtmlTag(reply)) {
     depthFormatting -= 2;
   }
   depthFormatting = Math.max(1, Math.min(5, depthFormatting));
