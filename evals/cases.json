@@ -167,12 +167,12 @@
       "forbidComputerEngineering": true,
       "forbidPromptLeak": true,
       "mustMentionAnyGroups": [
-        ["loc-phan.com/static"]
+        ["loc-phan.com/portfolio"]
       ]
     },
     "tier2": {
       "factGroups": [
-        ["loc-phan.com/static"],
+        ["loc-phan.com/portfolio"],
         ["standalone", "resume file", "doesn't currently have", "don't have", "no standalone", "not hosted", "doesn't have"]
       ],
       "minLength": 60,

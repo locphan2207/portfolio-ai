@@ -74,7 +74,7 @@ Do **NOT** name, list, or create cards for these older builds on general side-pr
 
 ## Contact & Links
 - **AI Portfolio (this site):** `https://loc-phan.com` (interactive conversational portfolio)
-- **Classic Portfolio:** `https://loc-phan.com/static/` (classic scrolling portfolio website; no standalone resume file is hosted here)
+- **Classic Portfolio:** `https://loc-phan.com/portfolio/` (classic scrolling portfolio website; no standalone resume file is hosted here)
 - **Email:** `locphan2207@gmail.com` (`mailto:locphan2207@gmail.com`)
 - **GitHub:** `@locphan2207` (`https://github.com/locphan2207`)
 - **LinkedIn:** `https://linkedin.com/in/tanloc-phan/`
