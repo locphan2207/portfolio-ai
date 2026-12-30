@@ -605,7 +605,7 @@
       "forbidPromptLeak": true,
       "mustMentionAnyGroups": [
         ["go", "from scratch", "main.go"],
-        ["python", "collect.py", "review.py"],
+        ["python", "curate.py", "collect.py", "review.py", "vertex ai"],
         ["cloud storage", "gcs", "storage.py", "cloud run"]
       ]
     },
@@ -613,9 +613,9 @@
       "factGroups": [
         ["site/index.html", "single-file", "zero-build", "vanilla", "room doors"],
         ["go", "from scratch", "main.go", "allowlist", "maxreads", "cloud run"],
+        ["curate.py", "vertex ai", "cloud scheduler", "vitrine-curator", "cover: true", "cover photo", "header"],
         ["python", "pillow", "collect.py", "review.py", "dry-run", "--yes"],
-        ["storage.py", "generation", "soft-delete", "old-lists", "impersonation", "reviewer"],
-        ["design milk", "coco lapine", "enki", "mountain living", "design chaser", "120", "five"]
+        ["storage.py", "generation", "soft-delete", "old-lists", "metadata", "impersonation", "reviewer"]
       ],
       "minLength": 260,
       "maxLength": 2200,

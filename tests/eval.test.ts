@@ -828,10 +828,10 @@ test('gradeEvalCase enforces exact per-project visual routing and catches cross-
   const goodVitrine = gradeEvalCase(vitrineCase, {
     reply:
       'Vitrine (`https://vitrine.cloud.run`) aggregates 120 curated interior-design stories across five sources (`Design Milk`, `Coco Lapine Design`, `The Design Chaser`, `Enki Magazine`, `Mountain Living`):\n' +
-      '- **Single-File Magazine UI:** Zero-build vanilla HTML/CSS/JS (`site/index.html`) with six room doors, mixed spreads, and per-photo mobile `focus` cropping.\n' +
+      '- **Single-File Magazine UI:** Zero-build vanilla HTML/CSS/JS (`site/index.html`) selecting the newest wide `cover: true` story for the full-screen header alongside six room doors, mixed spreads, and per-photo mobile `focus` cropping.\n' +
       '- **FROM scratch Go Server:** Static Go HTTP server (`server/main.go`) on Google Cloud Run with strict path allowlisting, bounded concurrent reads (`maxReads = 64`), and a read-only GCS mount.\n' +
-      '- **Python Collector & Review CLI:** Python 3 + Pillow `collect.py` and dry-run-by-default `review.py` (`--yes` required) upload photos before updating `site/items.json` so images never break.\n' +
-      '- **Private GCS & Keyless IAM:** `storage.py` enforces GCS object generation preconditions, 90-day soft-delete plus `old-lists/` snapshots, and keyless IAM impersonation via the `reviewer` SA.',
+      '- **Autonomous Weekly AI Curator & CLI:** Cloud Scheduler (`vitrine-weekly-curate`) triggers the `vitrine-curator` Cloud Run Job (`curate.py`, Python 3.12 + Pillow) to collect feeds via `collect.py`, call Vertex AI to visually inspect candidate photos and pick `cover: true` header stories, and run all storage mutations through dry-run-by-default `review.py` (`--yes` required, photos before `site/items.json`).\n' +
+      '- **Private GCS & Keyless Auth:** `storage.py` enforces GCS object generation preconditions, 90-day soft-delete plus `old-lists/` snapshots, native Cloud Run metadata-server tokens, and keyless local IAM impersonation via the `reviewer` SA.',
     sentiment: 'neutral',
     emotion: 'excited',
     shouldSave: false,
@@ -841,10 +841,11 @@ test('gradeEvalCase enforces exact per-project visual routing and catches cross-
   });
   assert.equal(goodVitrine.tier1Passed, true);
   assert.equal(goodVitrine.tier2.average, 5);
+  assert.equal(goodVitrine.tier2.matchedFactGroups, 5);
 
   const mixedUpVitrine = gradeEvalCase(vitrineCase, {
     reply:
-      'Vitrine uses a FROM scratch Go server on Cloud Run (`server/main.go`), Python `collect.py`/`review.py`, and private GCS storage (`storage.py`).',
+      'Vitrine uses a FROM scratch Go server on Cloud Run (`server/main.go`), autonomous Vertex AI curator (`curate.py`/`collect.py`/`review.py`), and private GCS storage (`storage.py`).',
     sentiment: 'neutral',
     emotion: 'excited',
     shouldSave: false,
