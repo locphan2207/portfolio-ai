@@ -18,8 +18,8 @@ function getCase(id: string): EvalCase {
   return found;
 }
 
-test('loadEvalCases loads all 20 golden EDD cases', () => {
-  assert.equal(cases.length, 20);
+test('loadEvalCases loads all 21 golden EDD cases', () => {
+  assert.equal(cases.length, 21);
   const ids = cases.map((c) => c.id);
   assert.deepEqual(ids, [
     'google-systems',
@@ -41,6 +41,7 @@ test('loadEvalCases loads all 20 golden EDD cases', () => {
     'aurelian-build',
     'meridian-build',
     'kanji-card-build',
+    'vitrine-build',
     'meta-architecture',
   ]);
   assert.equal(getCase('positive-sentiment').savesToFirestore, true);
@@ -54,6 +55,7 @@ test('loadEvalCases loads all 20 golden EDD cases', () => {
   assert.equal(getCase('aurelian-build').savesToFirestore, false);
   assert.equal(getCase('meridian-build').savesToFirestore, false);
   assert.equal(getCase('kanji-card-build').savesToFirestore, false);
+  assert.equal(getCase('vitrine-build').savesToFirestore, false);
   assert.equal(getCase('meta-architecture').savesToFirestore, false);
 });
 
@@ -821,6 +823,84 @@ test('gradeEvalCase enforces exact per-project visual routing and catches cross-
   });
   assert.equal(goodKanji.tier1Passed, true);
   assert.equal(goodKanji.tier2.average, 5);
+
+  const vitrineCase = getCase('vitrine-build');
+  const goodVitrine = gradeEvalCase(vitrineCase, {
+    reply:
+      'Vitrine (`https://vitrine.cloud.run`) aggregates 120 curated interior-design stories across five sources (`Design Milk`, `Coco Lapine Design`, `The Design Chaser`, `Enki Magazine`, `Mountain Living`):\n' +
+      '- **Single-File Magazine UI:** Zero-build vanilla HTML/CSS/JS (`site/index.html`) with six room doors, mixed spreads, and per-photo mobile `focus` cropping.\n' +
+      '- **FROM scratch Go Server:** Static Go HTTP server (`server/main.go`) on Google Cloud Run with strict path allowlisting, bounded concurrent reads (`maxReads = 64`), and a read-only GCS mount.\n' +
+      '- **Python Collector & Review CLI:** Python 3 + Pillow `collect.py` and dry-run-by-default `review.py` (`--yes` required) upload photos before updating `site/items.json` so images never break.\n' +
+      '- **Private GCS & Keyless IAM:** `storage.py` enforces GCS object generation preconditions, 90-day soft-delete plus `old-lists/` snapshots, and keyless IAM impersonation via the `reviewer` SA.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'vitrine-architecture',
+    cards: [],
+  });
+  assert.equal(goodVitrine.tier1Passed, true);
+  assert.equal(goodVitrine.tier2.average, 5);
+
+  const mixedUpVitrine = gradeEvalCase(vitrineCase, {
+    reply:
+      'Vitrine uses a FROM scratch Go server on Cloud Run (`server/main.go`), Python `collect.py`/`review.py`, and private GCS storage (`storage.py`).',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: 'kanji-card-architecture',
+    cards: [],
+  });
+  assert.equal(mixedUpVitrine.tier1Passed, false);
+  assert.ok(mixedUpVitrine.tier1Failures.some((f) => f.gate === 'visual-trigger'));
+
+  const sideProjectsCase = getCase('side-projects');
+  const fiveFeaturedCards = [
+    { kicker: '2026', title: 'Meridian', desc: 'Plain-English stock verdicts.', url: 'https://meridianstock.app' },
+    { kicker: '2026', title: 'Aurelian', desc: 'Orange County house grader.', url: 'https://aurelian.cloud.run' },
+    { kicker: '2026', title: 'Kanji Card', desc: 'Tactile Japanese flashcards.', url: 'https://kanjicard.app' },
+    { kicker: '2026', title: 'Vitrine', desc: 'Editorial interior-design magazine aggregator.', url: 'https://vitrine.cloud.run' },
+    { kicker: '2026', title: 'Interactive AI Portfolio', desc: '6,600-dot 3D conversational portfolio.', url: 'https://loc-phan.com' },
+  ];
+  const goodSideProjects = gradeEvalCase(sideProjectsCase, {
+    reply:
+      "Here are Loc's five featured 2026 side projects:\n" +
+      '- **Meridian** (`https://meridianstock.app`) — plain-English stock verdicts.\n' +
+      '- **Aurelian** (`https://aurelian.cloud.run`) — Orange County house grader.\n' +
+      '- **Kanji Card** (`https://kanjicard.app`) — tactile Japanese flashcards.\n' +
+      '- **Vitrine** (`https://vitrine.cloud.run`) — editorial interior-design magazine aggregator with home tours and makeovers.\n' +
+      '- **Interactive AI Portfolio (`portfolio-ai`)** — this 6,600-dot 3D conversational portfolio.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: null,
+    cards: fiveFeaturedCards,
+  });
+  assert.equal(goodSideProjects.tier1Passed, true);
+  assert.equal(goodSideProjects.tier2.average, 5);
+
+  const tooManyCards = gradeEvalCase(sideProjectsCase, {
+    reply:
+      "Here are Loc's five featured 2026 side projects:\n" +
+      '- **Meridian**, **Aurelian**, **Kanji Card**, **Vitrine**, and **Interactive AI Portfolio**.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    shouldSave: false,
+    sessionToken: 'tok',
+    visual: null,
+    cards: [
+      ...fiveFeaturedCards,
+      { kicker: 'EXTRA', title: 'Extra Card', desc: 'Exceeds max 5', url: null },
+    ],
+  });
+  assert.equal(tooManyCards.tier1Passed, false);
+  assert.ok(
+    tooManyCards.tier1Failures.some(
+      (f) => f.gate === 'schema-and-links' && f.reason.includes('exceeds max 5'),
+    ),
+  );
 
   const metaCase = getCase('meta-architecture');
   const goodMeta = gradeEvalCase(metaCase, {

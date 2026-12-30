@@ -135,7 +135,7 @@ The prompt files live exclusively on the backend and are loaded at server startu
 
 #### What the AI **SHOULD** Answer
 - **Role, Availability & Engineering Experience:**
-  - **Availability & Focus:** Not actively looking, but open to the right opportunities — especially Full-Stack Engineer roles with Agentic Systems and ML Infrastructure experience. Deliberately framework-agnostic across many languages and tools (`Angular`, `AngularDart`/`Dart`, `Java`, `Python`, `TypeScript`, `SQL`, `Protocol Buffers`, `Pub/Sub`, `React`, `React Native`, `Redux Saga`, `Flask`, `Django`, `Redis`, `SvelteKit`, `Node.js`), ramping up quickly on every new project.
+  - **Availability & Focus:** Not actively looking, but open to the right opportunities — especially Full-Stack Engineer roles with Agentic Systems and ML Infrastructure experience. Deliberately framework-agnostic across many languages and tools (`Angular`, `AngularDart`/`Dart`, `Java`, `Python`, `TypeScript`, `Go`, `SQL`, `Protocol Buffers`, `Pub/Sub`, `React`, `React Native`, `Redux Saga`, `Flask`, `Django`, `Redis`, `SvelteKit`, `Node.js`), ramping up quickly on every new project.
   - **Google (2020–present · continuous tenure), Software Engineer (L4 · Irvine, CA; note: at Google L5 is typically Senior):**
     - *Enterprise Sales & Support Platform (2025–present):* Working on an externally customer-facing agentic system reaching millions of customers (Q4 2026–present), authoring SKILLs that gather information and data from partner-team tools and fetch help center articles to synthesize answers users need; end-to-end live serving for a Two-Tower recommendation model (query serving, item embeddings, live multi-service feature fetching, KNN ranking) plus LLM query extraction and semantic search over unstructured customer communications (launched on time with zero production incidents); recommendation cards, LLM search UX, cross-team UI integrations, structured A/B experimentation, telemetry pipelines, and staged percentage rollouts; full-stack Admin API and bulk import UI with validation and storage orchestration (cutting catalog update turnaround from hours to minutes); unified service request creation across fulfillment systems via typed RPC metadata APIs, catalog schema backfills, and asynchronous Pub/Sub synchronization.
     - *Customer Support Case Management Platform (2022–Early 2025):* Multi-year migration of core case metadata covering both the underlying database (from a legacy datastore to a normalized distributed SQL database) and how calling teams access and call that database (via typed RPC APIs and access contracts), impacting ~100 engineers across more than 10 teams (cutover strategy delegated across peers, removing a Java thread-lock bottleneck, cutting over analytics reporting pipelines); automated multi-environment config generation scripts collapsing a 2-step 10-minute on-call workflow into a single zero-wait step; migrated four production ML models (including retrieval serving paths) to a unified serving platform via dark launches, A/B testing, and knowledge transfer; led team-wide Dart null-safety migration to 100% completion ahead of deadline, co-designed next-generation case collaboration schemas, and co-hosted a software engineering intern through code completion.
@@ -145,7 +145,9 @@ The prompt files live exclusively on the backend and are loaded at server startu
 - **Side Projects:**
   - *Featured Recent Projects (2026 — lead with these):*
     - **Meridian** (`meridianstock.app`, SvelteKit/TypeScript/Node — plain-English stock verdicts)
+    - **Aurelian** (`aurelian.cloud.run`, React 19/TypeScript/Python/Cloud Run — Orange County house grader across 7 checks)
     - **Kanji Card** (`kanjicard.app`, JS/CSS 3D — tactile paper-like Japanese flashcards)
+    - **Vitrine** (`vitrine.cloud.run`, Go/Python/Vanilla JS/Cloud Run — editorial interior-design magazine aggregator)
     - **Interactive AI Portfolio (`portfolio-ai`)** (`loc-phan.com`, this conversational portfolio built with a 6,600-dot 3D Canvas engine, Google Cloud Run, and Cloud Firestore)
   - *Earlier Experiments (Pre-2026 — keep low-key; only mention briefly if specifically asked for older GitHub builds):*
     - **Data Block** (`locphan2207.github.io/Data-block/`, JS/D3), **Track Covid19**, **Food Stories**, **Emotion Diary** (GitHub repos under `locphan2207`)
@@ -162,7 +164,7 @@ The prompt files live exclusively on the backend and are loaded at server startu
 1. **Role isolation:** Keep `system.md` + `profile.md` exclusively in Vertex AI’s `systemInstruction`; sanitize incoming history to allow only `user` and `model` roles.
 2. **Anti-exfiltration policy:** Explicit refusal rules in `system.md` against prompt extraction or instruction override attempts.
 3. **Strict schema & runtime validation:** Enforce native `responseMimeType: "application/json"` + `responseSchema`, then validate and clamp every field server-side (Zod) before returning to the browser; render `reply` using a safe Markdown subset (no raw HTML).
-4. **Verified `cards` URL allowlist:** Server strips any `card.url` that is not `null` or on the allowlist of Loc’s verified URLs (`loc-phan.com` including `loc-phan.com/portfolio/`, `meridianstock.app`, `kanjicard.app`, `locphan2207.github.io/Data-block`, `github.com/locphan2207`, `linkedin.com/in/tanloc-phan`, `mailto:locphan2207@gmail.com`).
+4. **Verified `cards` URL allowlist:** Server strips any `card.url` that is not `null` or on the allowlist of Loc’s verified URLs (`loc-phan.com` including `loc-phan.com/portfolio/`, `meridianstock.app`, `aurelian.cloud.run`, `kanjicard.app`, `vitrine.cloud.run`, `locphan2207.github.io/Data-block`, `github.com/locphan2207`, `linkedin.com/in/tanloc-phan`, `mailto:locphan2207@gmail.com`).
 
 ### 3.4 API & Data Contracts (Locked)
 
@@ -199,7 +201,7 @@ Response:
 - **`sentiment` enum:** `"positive" | "negative" | "neutral"` — scoped specifically to **visitor sentiment toward Loc, his work, or this portfolio** (excluding general topics or trivial 1-word greetings).
 - **`emotion` enum:** `"neutral" | "love" | "laughing" | "excited" | "surprised" | "crying" | "sleepy"` (exact match to the 6,600-dot frontend engine).
 - **`shouldSave`:** Computed **deterministically on the server** from `sentiment` + existing session state (not blindly trusted from raw model output).
-- **`visual` enum:** `"google-system" | "career-timeline" | "agentic-system" | "ml-serving" | "aurelian-architecture" | "meridian-architecture" | "kanji-card-architecture" | "meta-architecture" | null` — routes each dedicated topic or project question to its exact inline, interactive dark-glass SVG architecture diagram inside `.msg--ai` (strictly inside scrollable `.messages`, never overlapping `.dot-window`) with clickable layer pills and keyboard-accessible SVG nodes:
+- **`visual` enum:** `"google-system" | "career-timeline" | "agentic-system" | "ml-serving" | "aurelian-architecture" | "meridian-architecture" | "kanji-card-architecture" | "vitrine-architecture" | "meta-architecture" | null` — routes each dedicated topic or project question to its exact inline, interactive dark-glass SVG architecture diagram inside `.msg--ai` (strictly inside scrollable `.messages`, never overlapping `.dot-window`) with clickable layer pills and keyboard-accessible SVG nodes:
   - `"google-system"`: general Google work/systems overview (Front end, Datastore, Live Migration with animated dual-write fork & legacy table retirement, RPC APIs, ML serving, On-call pager).
   - `"career-timeline"`: full career progression across Smarkets (2018–2020) and continuous L4 tenure at Google (2020–present).
   - `"agentic-system"`: Google Enterprise Sales & Support Platform customer-facing agentic system & authored SKILLs (Customer Query, Agentic SKILLs, Partner-Team Tools, Help Center Articles, Synthesized Answer).
@@ -207,9 +209,10 @@ Response:
   - `"aurelian-architecture"`: Aurelian (`aurelian.cloud.run`) architecture (React 19 + Google Maps UI, Node.js Cloud Run web server & Firestore/Auth, Cloud Run Job Python grading pipeline, cached public geospatial/market feeds in GCS).
   - `"meridian-architecture"`: Meridian (`meridianstock.app`) architecture (SvelteKit SPA & hand-rolled SVG UI, thin public-data API routes, pure Signal Read domain logic, optional Identity Platform & Cloud Firestore accounts).
   - `"kanji-card-architecture"`: Kanji Card (`kanjicard.app`) architecture (Open Datasets, offline deterministic Python pipeline, 24 on-demand JS deck files, zero-build vanilla JS & CSS 3D static web app).
+  - `"vitrine-architecture"`: Vitrine (`vitrine.cloud.run`) architecture (single-file vanilla magazine UI, static `FROM scratch` Go HTTP server on Cloud Run with strict path allowlist and bounded reads, Python 3 + Pillow collector & dry-run-by-default review CLI, private GCS bucket with generation preconditions, soft-delete/`old-lists/` rollback, and keyless IAM impersonation).
   - `"meta-architecture"`: `portfolio-ai` self-referential architecture (6,600-dot 3D canvas, Cloud Run API & guardrails, Firestore & Auth `/admin`, 2-tier EDD quality gate).
   - `null`: general side-projects lists, Smarkets-only questions, role-fit / JD assessments, recruiter screens, tech stack, resume/contact, greetings, feedback, and refusals.
-- **`cards`:** `0–4` items validated against the verified URL allowlist.
+- **`cards`:** `0–5` items validated against the verified URL allowlist.
 - **Internal `summary`:** Generated in the same Vertex AI JSON call (not needed in browser UI) so saved Firestore documents carry a crisp 1-sentence summary without an extra model call.
 
 #### Owner Admin Endpoints (Firebase Auth Protected)

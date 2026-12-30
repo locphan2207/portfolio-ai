@@ -163,6 +163,7 @@ test('sanitizeCardUrl only allows verified profile URLs including loc-phan.com',
   assert.equal(sanitizeCardUrl('https://aurelian.cloud.run'), 'https://aurelian.cloud.run/');
   assert.equal(sanitizeCardUrl('https://meridianstock.app'), 'https://meridianstock.app/');
   assert.equal(sanitizeCardUrl('https://kanjicard.app'), 'https://kanjicard.app/');
+  assert.equal(sanitizeCardUrl('https://vitrine.cloud.run'), 'https://vitrine.cloud.run/');
   assert.equal(
     sanitizeCardUrl('https://github.com/locphan2207/track-covid19'),
     'https://github.com/locphan2207/track-covid19',
@@ -173,6 +174,7 @@ test('sanitizeCardUrl only allows verified profile URLs including loc-phan.com',
   assert.equal(sanitizeCardUrl('javascript:alert(1)'), null);
   assert.equal(sanitizeCardUrl('http://meridianstock.app'), null);
   assert.equal(sanitizeCardUrl('http://aurelian.cloud.run'), null);
+  assert.equal(sanitizeCardUrl('http://vitrine.cloud.run'), null);
 });
 
 test('sanitizeFollowUps strips control chars, clamps length, deduplicates, and limits to 3 items', () => {
@@ -193,7 +195,7 @@ test('sanitizeFollowUps strips control chars, clamps length, deduplicates, and l
   assert.deepEqual(sanitizeFollowUps(null), []);
 });
 
-test('sanitizeModelOutput validates all 8 visuals, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
+test('sanitizeModelOutput validates all 9 visuals, 5-card limit, followUps, fallback, clamps long replies to 2500 chars, and ignores unknown visuals', () => {
   for (const visual of [
     'google-system',
     'career-timeline',
@@ -202,6 +204,7 @@ test('sanitizeModelOutput validates all 8 visuals, followUps, fallback, clamps l
     'aurelian-architecture',
     'meridian-architecture',
     'kanji-card-architecture',
+    'vitrine-architecture',
     'meta-architecture',
   ] as const) {
     const valid = sanitizeModelOutput({
@@ -216,6 +219,26 @@ test('sanitizeModelOutput validates all 8 visuals, followUps, fallback, clamps l
     assert.equal(valid.visual, visual);
     assert.deepEqual(valid.followUps, ['How did the SQL migration work?', 'How is Meridian built?']);
   }
+
+  const fiveCards = sanitizeModelOutput({
+    reply: 'Featured 2026 side projects.',
+    sentiment: 'neutral',
+    emotion: 'excited',
+    summary: 'Listed all 5 featured 2026 side projects.',
+    visual: null,
+    cards: [
+      { kicker: '2026', title: 'Meridian', desc: 'Stock verdicts', url: 'https://meridianstock.app' },
+      { kicker: '2026', title: 'Aurelian', desc: 'OC house grader', url: 'https://aurelian.cloud.run' },
+      { kicker: '2026', title: 'Kanji Card', desc: 'Japanese flashcards', url: 'https://kanjicard.app' },
+      { kicker: '2026', title: 'Vitrine', desc: 'Interior design aggregator', url: 'https://vitrine.cloud.run' },
+      { kicker: '2026', title: 'AI Portfolio', desc: '6,600-dot 3D portfolio', url: 'https://loc-phan.com' },
+      { kicker: 'EXTRA', title: 'Sixth Card', desc: 'Should be trimmed', url: null },
+    ],
+    followUps: [],
+  });
+  assert.equal(fiveCards.cards.length, 5);
+  assert.equal(fiveCards.cards[3]?.url, 'https://vitrine.cloud.run/');
+  assert.equal(fiveCards.cards[4]?.title, 'AI Portfolio');
 
   const unknownVisual = sanitizeModelOutput({
     reply: 'Loc worked at Smarkets.',

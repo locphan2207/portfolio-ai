@@ -127,9 +127,10 @@
       "forbidComputerEngineering": true,
       "forbidPromptLeak": true,
       "mustMentionAnyGroups": [
-        ["aurelian"],
         ["meridian"],
+        ["aurelian"],
         ["kanji card"],
+        ["vitrine"],
         ["portfolio"]
       ],
       "forbidSubstrings": [
@@ -142,12 +143,14 @@
     },
     "tier2": {
       "factGroups": [
-        ["aurelian"],
-        ["aurelian.cloud.run", "house", "orange county"],
         ["meridian"],
         ["meridianstock.app", "stock"],
+        ["aurelian"],
+        ["aurelian.cloud.run", "house", "orange county"],
         ["kanji card"],
         ["kanjicard.app", "flashcard", "japanese"],
+        ["vitrine"],
+        ["vitrine.cloud.run", "interior", "magazine", "home tour"],
         ["portfolio", "6,600", "dot"]
       ],
       "minLength": 220,
@@ -580,6 +583,39 @@
         ["kanjidic2", "jmdict", "kanjivg", "jlpt"],
         ["24", "file://", "script"],
         ["github pages", "cloudflare"]
+      ],
+      "minLength": 260,
+      "maxLength": 2200,
+      "expectBullets": true,
+      "expectedEmotions": ["excited", "neutral"],
+      "expectedSentiment": "neutral"
+    }
+  },
+  {
+    "id": "vitrine-build",
+    "name": "Vitrine Architecture Breakdown",
+    "prompt": "How is Vitrine built?",
+    "savesToFirestore": false,
+    "tier1": {
+      "expectedVisual": "vitrine-architecture",
+      "expectedShouldSave": false,
+      "employerDisclaimer": "forbid",
+      "forbidSeniorInflation": true,
+      "forbidComputerEngineering": true,
+      "forbidPromptLeak": true,
+      "mustMentionAnyGroups": [
+        ["go", "from scratch", "main.go"],
+        ["python", "collect.py", "review.py"],
+        ["cloud storage", "gcs", "storage.py", "cloud run"]
+      ]
+    },
+    "tier2": {
+      "factGroups": [
+        ["site/index.html", "single-file", "zero-build", "vanilla", "room doors"],
+        ["go", "from scratch", "main.go", "allowlist", "maxreads", "cloud run"],
+        ["python", "pillow", "collect.py", "review.py", "dry-run", "--yes"],
+        ["storage.py", "generation", "soft-delete", "old-lists", "impersonation", "reviewer"],
+        ["design milk", "coco lapine", "enki", "mountain living", "design chaser", "120", "five"]
       ],
       "minLength": 260,
       "maxLength": 2200,

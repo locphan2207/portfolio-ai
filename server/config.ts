@@ -38,6 +38,7 @@ const VERIFIED_CARD_URL_PREFIXES = [
   'https://aurelian.cloud.run',
   'https://meridianstock.app',
   'https://kanjicard.app',
+  'https://vitrine.cloud.run',
   'https://locphan2207.github.io/Data-block',
   'https://github.com/locphan2207',
   'https://linkedin.com/in/tanloc-phan',

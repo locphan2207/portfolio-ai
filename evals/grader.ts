@@ -323,10 +323,10 @@ function checkSchemaAndLinks(
     return;
   }
 
-  if (response.cards.length > 4) {
+  if (response.cards.length > 5) {
     failures.push({
       gate: 'schema-and-links',
-      reason: `cards length ${response.cards.length} exceeds max 4`,
+      reason: `cards length ${response.cards.length} exceeds max 5`,
     });
   }
 
