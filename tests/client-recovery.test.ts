@@ -1971,6 +1971,38 @@ test('agentic-system, ml-serving, aurelian-architecture, meridian-architecture, 
         `${fixture.visual} must not contain AI model names: ${fig.textContent}`,
       );
     }
+
+    if (fixture.visual === 'vitrine-architecture') {
+      const pills = fig.findAll((el) => el.classList.contains('sysmap__pill'));
+      assert.deepEqual(
+        pills.map((p) => p.textContent),
+        ['All', '01 Magazine UI', '02 Scratch Go', '03 AI Curator & CLI', '04 GCS & IAM'],
+      );
+
+      const uiPill = pills.find((p) => p.dataset.layer === 'ui');
+      uiPill?.click();
+      const uiCap = fig.findAll((el) => el.classList.contains('sysmap__cap'))[0]?.textContent ?? '';
+      assert.match(uiCap, /cover: true/i);
+      assert.match(uiCap, /site\/index\.html/i);
+
+      const cliPill = pills.find((p) => p.dataset.layer === 'cli');
+      cliPill?.click();
+      const cliCap = fig.findAll((el) => el.classList.contains('sysmap__cap'))[0]?.textContent ?? '';
+      assert.match(cliCap, /curate\.py/i);
+      assert.match(cliCap, /Vertex AI/i);
+      assert.match(cliCap, /Cloud Scheduler/i);
+      assert.match(cliCap, /vitrine-curator/i);
+      assert.match(cliCap, /cover: true/i);
+      assert.match(cliCap, /review\.py/i);
+
+      const storagePill = pills.find((p) => p.dataset.layer === 'storage');
+      storagePill?.click();
+      const storageCap =
+        fig.findAll((el) => el.classList.contains('sysmap__cap'))[0]?.textContent ?? '';
+      assert.match(storageCap, /metadata-server/i);
+      assert.match(storageCap, /impersonation/i);
+      assert.equal(forbiddenModelPattern.test(fig.textContent), false);
+    }
   }
 });
 

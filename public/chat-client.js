@@ -2125,7 +2125,7 @@
     meta: 'vitrine.cloud.run',
     tablistLabel: 'Vitrine architecture layers',
     svgAriaLabel:
-      'Interactive architecture diagram of Vitrine: a zero-build single-file vanilla HTML/CSS/JS magazine UI fetches items.json and photos from a static FROM scratch Go HTTP server on Google Cloud Run, reading from a read-only mounted private GCS bucket populated by a Python 3 + Pillow feed collector and dry-run-by-default review CLI using generation preconditions and keyless IAM impersonation.',
+      'Interactive architecture diagram of Vitrine: a zero-build single-file vanilla HTML/CSS/JS magazine UI renders cover-selected stories and photos from a static FROM scratch Go HTTP server on Google Cloud Run, reading from a read-only mounted private GCS bucket curated weekly by an autonomous Cloud Run Job (curate.py + Vertex AI) triggered by Cloud Scheduler through dry-run-by-default review.py with generation preconditions and keyless auth.',
     viewBox: '0 0 660 236',
     layers: [
       {
@@ -2134,7 +2134,7 @@
         nodes: ['ui', 'server', 'cli', 'storage'],
         edges: ['ui-server', 'storage-server', 'cli-storage'],
         title: 'How Vitrine is built.',
-        desc: 'Click any layer to inspect the single-file vanilla magazine UI, FROM scratch Go server on Cloud Run, Python collector & dry-run review CLI, and private GCS storage with keyless IAM.'
+        desc: 'Click any layer to inspect the single-file magazine UI, FROM scratch Go server on Cloud Run, autonomous weekly Vertex AI curator & review CLI, and private GCS storage with keyless auth.'
       },
       {
         id: 'ui',
@@ -2142,7 +2142,7 @@
         nodes: ['ui'],
         edges: ['ui-server'],
         title: 'Single-File Magazine UI (site/index.html).',
-        desc: 'Zero-build ~13 KB vanilla HTML, CSS, and JavaScript page fetching items.json and /img/<10-hex>[-big].jpg copies — rendering a full-screen cover, six room doors (Kitchen, Living room, Dining room, Bathroom, Bedroom, Outdoor), mixed-size spreads, per-photo mobile focus cropping, and Bodoni Moda + Hanken Grotesk typography.'
+        desc: 'Zero-build ~13 KB vanilla HTML, CSS, and JavaScript page fetching items.json and /img/<10-hex>[-big].jpg copies — selecting the newest wide, large (b: 1, w > h) story marked cover: true for the full-screen top header (falling back to the newest wide non-DIY story without reusing it as a fallback room door), alongside six room doors, mixed-size spreads, per-photo mobile focus cropping, and Bodoni Moda + Hanken Grotesk typography.'
       },
       {
         id: 'server',
@@ -2155,19 +2155,19 @@
       },
       {
         id: 'cli',
-        label: '03 Collect & Review',
+        label: '03 AI Curator & CLI',
         nodes: ['cli', 'storage'],
         edges: ['cli-storage'],
-        title: 'Python Collector & Dry-Run Review CLI (collect.py, review.py).',
-        desc: 'Python 3 + Pillow collector reads RSS/Atom feeds in sources.json across 5 curated sources, filters ads/off-topic posts, classifies topics and rooms, resizes JPEGs, and skips seen/removed/>365-day stories (MAX_AGE_DAYS). review.py runs dry-run by default (--yes required) and uploads photos before updating site/items.json — deleting photos only after — so visitors never see broken images.'
+        title: 'Autonomous Weekly AI Curator & CLI (curate.py, collect.py, review.py).',
+        desc: 'Cloud Scheduler (vitrine-weekly-curate) triggers the vitrine-curator Cloud Run Job (curator/Dockerfile, Python 3.12 + Pillow) via the reviewer SA: collect.py pulls feeds, Vertex AI visually inspects photos (filtering ads/renders, verifying headlines/rooms/focus, picking cover: true headers), and dry-run-by-default review.py (--yes, --cover/--no-cover) publishes photos before site/items.json.'
       },
       {
         id: 'storage',
         label: '04 GCS & IAM',
         nodes: ['storage', 'server'],
         edges: ['cli-storage', 'storage-server'],
-        title: 'Private GCS & Keyless IAM (storage.py, infra/).',
-        desc: 'storage.py uses GCS object generation preconditions (optimistic concurrency), 90-day soft-delete retention plus old-lists/ snapshots for rollback, and keyless short-lived OAuth tokens via IAM Credentials service-account impersonation (reviewer SA, zero static keys) — deployed via infra/ and cloudbuild.yaml with spend-cap guardrails, Go/Python unit tests, and Playwright checks (tests/check.js).'
+        title: 'Private GCS & Keyless Auth (storage.py, cloudbuild.yaml, infra/).',
+        desc: 'storage.py uses native Cloud Run metadata-server tokens in Cloud Run and keyless IAM Credentials reviewer SA impersonation locally (zero static keys), plus GCS generation preconditions and 90-day soft-delete / old-lists/ rollback. cloudbuild.yaml builds server/Dockerfile and curator/Dockerfile, tested via Go/Python unit tests (including offline tests/test_curate.py) and Playwright (tests/check.js).'
       }
     ],
     edges: [
@@ -2176,10 +2176,10 @@
       { id: 'cli-storage', d: 'M284 182 H376', label: 'photos + list', lx: 330, ly: 172, anchor: 'middle' }
     ],
     nodes: [
-      { id: 'ui', x: 18, y: 24, w: 266, h: 72, tag: '01 SINGLE-FILE UI', label: 'Vanilla Magazine UI', sub: 'site/index.html · 6 room doors', layerId: 'ui' },
+      { id: 'ui', x: 18, y: 24, w: 266, h: 72, tag: '01 SINGLE-FILE UI', label: 'Vanilla Magazine UI', sub: 'site/index.html · cover · rooms', layerId: 'ui' },
       { id: 'server', x: 376, y: 24, w: 266, h: 72, tag: '02 CLOUD RUN · GO', label: 'Scratch Go HTTP Server', sub: 'FROM scratch · allowlist · 64 cap', layerId: 'server' },
-      { id: 'cli', x: 18, y: 146, w: 266, h: 72, tag: '03 PYTHON CLI', label: 'Collector & Review CLI', sub: 'collect.py · review.py --yes', layerId: 'cli' },
-      { id: 'storage', x: 376, y: 146, w: 266, h: 72, tag: '04 PRIVATE GCS + IAM', label: 'Private GCS & Keyless IAM', sub: 'gen match · old-lists · keyless', layerId: 'storage' }
+      { id: 'cli', x: 18, y: 146, w: 266, h: 72, tag: '03 AI CURATOR · JOB', label: 'AI Curator & Review CLI', sub: 'curate.py · Vertex AI · review.py', layerId: 'cli' },
+      { id: 'storage', x: 376, y: 146, w: 266, h: 72, tag: '04 PRIVATE GCS + IAM', label: 'Private GCS & Keyless Auth', sub: 'gen match · metadata · keyless', layerId: 'storage' }
     ]
   };
 
