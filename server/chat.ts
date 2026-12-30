@@ -28,6 +28,7 @@ export const CHAT_VISUALS = [
   'aurelian-architecture',
   'meridian-architecture',
   'kanji-card-architecture',
+  'vitrine-architecture',
   'meta-architecture',
 ] as const;
 
@@ -248,7 +249,7 @@ export function sanitizeModelOutput(raw: unknown): ModelTurnOutput {
       ? (data.visual as ChatVisual)
       : null;
   const cleanCards: ChatCard[] = data.cards
-    .slice(0, 4)
+    .slice(0, 5)
     .map((card) => ({
       kicker: card.kicker.trim().slice(0, 40),
       title: card.title.trim().slice(0, 80),

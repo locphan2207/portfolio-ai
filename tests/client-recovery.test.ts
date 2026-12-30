@@ -791,8 +791,16 @@ test('getFeaturedProjectAction and sanitizeFollowUpChips match featured projects
     'How is Meridian built?',
   );
   assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Aurelian', url: 'https://aurelian.cloud.run/' })?.prompt,
+    'How is Aurelian built?',
+  );
+  assert.equal(
     helpers.getFeaturedProjectAction({ title: 'Kanji Card', url: 'https://kanjicard.app/' })?.prompt,
     'How is Kanji Card built?',
+  );
+  assert.equal(
+    helpers.getFeaturedProjectAction({ title: 'Vitrine', url: 'https://vitrine.cloud.run/' })?.prompt,
+    'How is Vitrine built?',
   );
   assert.equal(
     helpers.getFeaturedProjectAction({ title: 'Interactive AI Portfolio (portfolio-ai)', url: null })?.prompt,
@@ -1112,6 +1120,7 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com/portfolio'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://aurelian.cloud.run/'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://meridianstock.app/'), false);
+  assert.equal(helpers.isAiPortfolioSelfUrl('https://vitrine.cloud.run/'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://github.com/locphan2207'), false);
   assert.equal(helpers.isAiPortfolioSelfUrl('https://loc-phan.com.evil.example/'), false);
 
@@ -1134,6 +1143,10 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Kanji Card', visual: 'kanji-card-architecture' })],
     ['kanji-card'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'Tell me about Vitrine', visual: 'vitrine-architecture' })],
+    ['vitrine'],
   );
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'What does Loc build at Google?', visual: 'google-system' })],
@@ -1210,6 +1223,10 @@ test('isAiPortfolioSelfUrl and getAnsweredArchitectureProjectIds detect current-
   assert.deepEqual(
     [...helpers.getAnsweredArchitectureProjectIds({ prompt: "Tell me about Kanji Card's architecture", visual: null })],
     ['kanji-card'],
+  );
+  assert.deepEqual(
+    [...helpers.getAnsweredArchitectureProjectIds({ prompt: 'How is Vitrine built?', visual: null })],
+    ['vitrine'],
   );
 });
 
@@ -1844,7 +1861,7 @@ test('career-timeline visual renders 4 milestones, supports node/keyboard clicks
   assert.equal(sentPrompts[1], 'What did Loc build at Smarkets?');
 });
 
-test('agentic-system, ml-serving, aurelian-architecture, meridian-architecture, kanji-card-architecture, and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
+test('agentic-system, ml-serving, aurelian-architecture, meridian-architecture, kanji-card-architecture, vitrine-architecture, and meta-architecture visuals render interactive nodes with verified copy and zero model names', async () => {
   const visualFixtures = [
     {
       visual: 'agentic-system',
@@ -1885,6 +1902,14 @@ test('agentic-system, ml-serving, aurelian-architecture, meridian-architecture, 
       expectedNodeCount: 4,
       clickNode: 'pipeline',
       expectedCaptionRegex: /build_cards\.py/i,
+    },
+    {
+      visual: 'vitrine-architecture',
+      prompt: 'How is Vitrine built?',
+      reply: 'Here is how Vitrine is architected.',
+      expectedNodeCount: 4,
+      clickNode: 'server',
+      expectedCaptionRegex: /FROM scratch/i,
     },
     {
       visual: 'meta-architecture',
@@ -2645,6 +2670,7 @@ test('buildSanitizedTurnTelemetry allowlists only client-visible fields and stri
     'aurelian-architecture',
     'meridian-architecture',
     'kanji-card-architecture',
+    'vitrine-architecture',
     'meta-architecture',
   ]) {
     const telemetry = helpers.buildSanitizedTurnTelemetry(
